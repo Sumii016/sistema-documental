@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router';
 import Plantilla from '@/componentes/Plantilla';
 import RutaConRol from '@/componentes/RutaConRol';
 import RutaProtegida from '@/componentes/RutaProtegida';
+import Actividad from '@/paginas/Actividad';
 import DetalleFactura from '@/paginas/DetalleFactura';
 import Facturas from '@/paginas/Facturas';
 import Login from '@/paginas/Login';
@@ -17,6 +18,9 @@ export default function App() {
           <Route path="/facturas/:id" element={<DetalleFactura />} />
           <Route element={<RutaConRol roles={['ADMIN', 'CARGADOR']} />}>
             <Route path="/subir" element={<SubirFactura />} />
+          </Route>
+          <Route element={<RutaConRol roles={['ADMIN']} />}>
+            <Route path="/actividad" element={<Actividad />} />
           </Route>
         </Route>
       </Route>

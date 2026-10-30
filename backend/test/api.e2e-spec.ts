@@ -193,9 +193,9 @@ describe('API de punta a punta', () => {
     });
 
     it('la auditoría registró los inicios de sesión', async () => {
-      const r = await admin.pedir('GET', '/auditoria');
+      const r = await admin.pedir('GET', '/auditoria?porPagina=100');
       expect(r.status).toBe(200);
-      const acciones = (r.cuerpo as { accion: string }[]).map((x) => x.accion);
+      const acciones = (r.cuerpo as { datos: { accion: string }[] }).datos.map((x) => x.accion);
       expect(acciones).toContain('LOGIN_OK');
       expect(acciones).toContain('USUARIO_CREADO');
     });

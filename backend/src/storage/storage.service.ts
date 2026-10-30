@@ -32,7 +32,7 @@ export class StorageService implements OnApplicationShutdown {
     );
   }
 
-  // Lee el archivo completo (máx. 20 MB) para ponerle la marca de agua
+  // lee el archivo completo (max 20 MB) para ponerle la marca de agua
   async obtener(clave: string): Promise<Buffer> {
     const respuesta = await this.cliente.send(new GetObjectCommand({ Bucket: this.bucket, Key: clave }));
     if (!respuesta.Body) {

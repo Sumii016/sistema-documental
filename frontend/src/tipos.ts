@@ -44,3 +44,28 @@ export interface Pagina<T> {
   porPagina: number;
   totalPaginas: number;
 }
+
+// las acciones que registra la auditoria (igual que ACCIONES en el backend)
+export type Accion =
+  | 'LOGIN_OK'
+  | 'LOGIN_FALLIDO'
+  | 'LOGOUT'
+  | 'FACTURA_SUBIDA'
+  | 'FACTURA_DESCARGADA'
+  | 'DOCUMENTO_VISTO'
+  | 'USUARIO_CREADO'
+  | 'USUARIO_ACTUALIZADO'
+  | 'CONTRASENA_RESTABLECIDA';
+
+// un registro de GET /auditoria
+export interface RegistroAuditoria {
+  id: string;
+  ocurridoEn: string;
+  usuario: string | null;
+  accion: Accion;
+  entidad: string | null;
+  entidadId: string | null;
+  detalle: Record<string, unknown> | null;
+  ip: string | null;
+  idPeticion: string | null;
+}

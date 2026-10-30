@@ -12,6 +12,7 @@ import { api, apiArchivo, ErrorApi, guardarArchivo } from '@/api';
 import { dinero, fecha, fechaHora, nombreArchivo } from '@/lib/formato';
 import { useSesion } from '@/sesion';
 import type { FacturaPorCobrar } from '@/tipos';
+import HistorialFactura from '@/componentes/HistorialFactura';
 
 interface Estado {
   id: string;
@@ -168,6 +169,7 @@ export default function DetalleFactura() {
                 )}
               </CardContent>
             </Card>
+                {usuario?.rol === 'ADMIN' && f && <HistorialFactura id={f.id} />}
           </div>
         </div>
       )}

@@ -160,7 +160,7 @@ export class FacturasPorCobrarService {
   }
 
   // Devuelve el archivo original, sin modificar
-  async archivo(id: string): Promise<{ contenido: Buffer; tipo: string; nombre: string }> {
+  async archivo(id: string): Promise<{ contenido: Buffer; tipo: string; nombre: string; numero: string }> {
     const factura = await this.facturas.findOne({
       where: { id },
       relations: { documento: true },
@@ -171,6 +171,11 @@ export class FacturasPorCobrarService {
     const { objectKey, mimeType } = factura.documento;
     const extension = objectKey.split('.').pop() ?? 'pdf';
     const contenido = await this.storage.obtener(objectKey);
-    return { contenido, tipo: mimeType, nombre: `factura-${factura.numeroFactura}.${extension}` };
+    return {
+      contenido,
+      tipo: mimeType,
+      nombre: `factura-${factura.numeroFactura}.${extension}`,
+      numero: factura.numeroFactura,
+    };
   }
 }
