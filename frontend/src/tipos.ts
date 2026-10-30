@@ -69,3 +69,14 @@ export interface RegistroAuditoria {
   ip: string | null;
   idPeticion: string | null;
 }
+
+// lo que devuelve GET /usuarios (nunca trae contraseñas ni hashes)
+export interface UsuarioAdmin {
+  id: string;
+  correo: string;
+  nombre: string;
+  rol: Rol;
+  activo: boolean;
+  creadoEn: string;
+  ultimoAcceso: string | null;
+}

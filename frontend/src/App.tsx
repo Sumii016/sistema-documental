@@ -7,6 +7,7 @@ import DetalleFactura from '@/paginas/DetalleFactura';
 import Facturas from '@/paginas/Facturas';
 import Login from '@/paginas/Login';
 import SubirFactura from '@/paginas/SubirFactura';
+import Usuarios from '@/paginas/Usuarios';
 
 export default function App() {
   return (
@@ -21,6 +22,7 @@ export default function App() {
           </Route>
           <Route element={<RutaConRol roles={['ADMIN']} />}>
             <Route path="/actividad" element={<Actividad />} />
+            <Route path="/usuarios" element={<Usuarios />} />
           </Route>
         </Route>
       </Route>
