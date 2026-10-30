@@ -1,8 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router';
 import Plantilla from '@/componentes/Plantilla';
+import RutaConRol from '@/componentes/RutaConRol';
 import RutaProtegida from '@/componentes/RutaProtegida';
-import Inicio from '@/paginas/Inicio';
+import DetalleFactura from '@/paginas/DetalleFactura';
+import Facturas from '@/paginas/Facturas';
 import Login from '@/paginas/Login';
+import SubirFactura from '@/paginas/SubirFactura';
 
 export default function App() {
   return (
@@ -10,7 +13,11 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route element={<RutaProtegida />}>
         <Route element={<Plantilla />}>
-          <Route path="/" element={<Inicio />} />
+          <Route path="/" element={<Facturas />} />
+          <Route path="/facturas/:id" element={<DetalleFactura />} />
+          <Route element={<RutaConRol roles={['ADMIN', 'CARGADOR']} />}>
+            <Route path="/subir" element={<SubirFactura />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

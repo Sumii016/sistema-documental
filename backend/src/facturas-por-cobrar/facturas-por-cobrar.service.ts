@@ -1,4 +1,4 @@
-import { createHash, privateDecrypt, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -159,9 +159,8 @@ export class FacturasPorCobrarService {
     };
   }
 
-  async urlDescarga(
-    id: string,
-  ): Promise<{ url: string; expiraEnMinutos: number }> {
+  // Devuelve el archivo original, sin modificar
+  async archivo(id: string): Promise<{ contenido: Buffer; tipo: string; nombre: string }> {
     const factura = await this.facturas.findOne({
       where: { id },
       relations: { documento: true },
@@ -169,12 +168,9 @@ export class FacturasPorCobrarService {
     if (!factura) {
       throw new NotFoundException(`No existe la factura ${id}`);
     }
-    const { objectKey } = factura.documento;
-    const extension = objectKey.split('.').pop();
-    const url = await this.storage.urlDescarga(
-      objectKey,
-      `factura-${factura.numeroFactura}.${extension}`,
-    );
-    return { url, expiraEnMinutos: 5 };
+    const { objectKey, mimeType } = factura.documento;
+    const extension = objectKey.split('.').pop() ?? 'pdf';
+    const contenido = await this.storage.obtener(objectKey);
+    return { contenido, tipo: mimeType, nombre: `factura-${factura.numeroFactura}.${extension}` };
   }
 }

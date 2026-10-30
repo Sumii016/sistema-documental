@@ -1,11 +1,13 @@
 import {
-  Body,
+   Body,
   Controller,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
   Query,
+  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -23,6 +25,7 @@ import {
   ApiPayloadTooLargeResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
+  ApiProduces,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuditoriaService } from '../auditoria/auditoria.service';
@@ -117,24 +120,61 @@ export class FacturasPorCobrarController {
     return this.servicio.obtener(id);
   }
 
-  @Get(':id/descarga')
+      @Get(':id/archivo')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
   @ApiOperation({
-    summary: 'Obtener un enlace temporal para descargar el archivo',
-    description: 'El enlace expira en 5 minutos.',
+    summary: 'Ver el documento',
+    description: 'Para mostrarlo en el visor del sistema. Todos los roles. Queda en la auditoría.',
   })
-  @ApiOkResponse({ description: '{ url, expiraEnMinmutos }' })
-  @ApiBadRequestResponse({ description: 'El id no es un UUID' })
+  @ApiProduces('application/pdf', 'image/png', 'image/jpeg')
+  @ApiOkResponse({ description: 'El archivo original (inline)' })
+  @ApiNotFoundResponse({ description: 'No existe' })
+  async ver(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Contexto() ctx: ContextoPeticion,
+  ): Promise<StreamableFile> {
+    const { contenido, tipo, nombre } = await this.servicio.archivo(id);
+    await this.auditoria.registrar(ctx, {
+      accion: 'DOCUMENTO_VISTO',
+      entidad: 'factura',
+      entidadId: id,
+    });
+    return new StreamableFile(contenido, {
+      type: tipo,
+      disposition: `inline; filename="${nombre}"`,
+      length: contenido.length,
+    });
+  }
+
+  @Get(':id/descarga')
+  @Roles('ADMIN', 'CARGADOR')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @ApiOperation({
+    summary: 'Descargar el documento',
+    description: 'Solo ADMIN y CARGADOR. Imprimir cuenta como descargar. Queda en la auditoría.',
+  })
+  @ApiProduces('application/pdf', 'image/png', 'image/jpeg')
+  @ApiOkResponse({ description: 'El archivo original (attachment)' })
+  @ApiForbiddenResponse({ description: 'Su rol no permite descargar' })
   @ApiNotFoundResponse({ description: 'No existe' })
   async descarga(
     @Param('id', ParseUUIDPipe) id: string,
     @Contexto() ctx: ContextoPeticion,
-  ) {
-    const resultado = await this.servicio.urlDescarga(id);
+  ): Promise<StreamableFile> {
+    const { contenido, tipo, nombre } = await this.servicio.archivo(id);
     await this.auditoria.registrar(ctx, {
       accion: 'FACTURA_DESCARGADA',
       entidad: 'factura',
       entidadId: id,
     });
-    return resultado;
+    return new StreamableFile(contenido, {
+      type: tipo,
+      disposition: `attachment; filename="${nombre}"`,
+      length: contenido.length,
+    });
   }
 }

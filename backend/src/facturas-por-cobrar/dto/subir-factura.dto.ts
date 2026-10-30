@@ -11,8 +11,12 @@ import {
 } from 'class-validator';
 
 const DINERO = { decimal_digits: '0,2' };
-const limpiar = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim() : value;
+// Quita espacios; si queda vacío, cuenta como "no enviado" (undefined)
+const limpiar = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const limpio = value.trim();
+  return limpio === '' ? undefined : limpio;
+};
 
 export class SubirFacturaDto {
   @ApiProperty({
