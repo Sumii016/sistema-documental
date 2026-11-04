@@ -17,3 +17,6 @@ Thumbs.db
 
 # Archivos de prueba (facturas reales, datos de clientes)
 muestras/
+
+#docs
+docs/
