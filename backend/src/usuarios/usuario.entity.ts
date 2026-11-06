@@ -5,7 +5,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
-export const ROLES = ['ADMIN', 'CARGADOR', 'CONSULTA'] as const;
+export const ROLES = ['ADMIN', 'USUARIO'] as const;
 export type Rol = (typeof ROLES)[number];
 
 @Entity('usuarios')

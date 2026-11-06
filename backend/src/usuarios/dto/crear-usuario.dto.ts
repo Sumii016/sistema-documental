@@ -19,7 +19,7 @@ export class CrearUsuarioDto {
   @Length(2, 100)
   nombre!: string;
 
-  @ApiProperty({ enum: [...ROLES], example: 'CONSULTA' })
+  @ApiProperty({ enum: [...ROLES], example: 'USUARIO' })
   @IsIn(ROLES)
   rol!: Rol;
 

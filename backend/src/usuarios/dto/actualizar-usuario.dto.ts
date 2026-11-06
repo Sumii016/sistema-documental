@@ -15,7 +15,7 @@ export class ActualizarUsuarioDto {
   @Length(2, 100)
   nombre?: string;
 
-  @ApiPropertyOptional({ enum: [...ROLES], example: 'CARGADOR' })
+  @ApiPropertyOptional({ enum: [...ROLES], example: 'USUARIO' })
   @IsOptional()
   @IsIn(ROLES)
   rol?: Rol;

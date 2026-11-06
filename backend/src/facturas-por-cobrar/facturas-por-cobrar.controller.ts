@@ -63,7 +63,7 @@ export class FacturasPorCobrarController {
       limits: { fileSize: MAX_BYTES, files: 1, fields: 20 },
     }),
   )
-  @Roles('ADMIN', 'CARGADOR')
+  @Roles('ADMIN', 'USUARIO')   // TEMPORAL: en B2-c se cambia por permisos del departamento
   @ApiForbiddenResponse({ description: 'Su rolno permite subir facturas' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: SubirFacturaConArchivoDto })
@@ -149,13 +149,13 @@ export class FacturasPorCobrarController {
   }
 
   @Get(':id/descarga')
-  @Roles('ADMIN', 'CARGADOR')
+    @Roles('ADMIN', 'USUARIO')   // TEMPORAL: en B2-c se cambia por permisos del departamento
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Header('Cache-Control', 'no-store')
   @Header('X-Content-Type-Options', 'nosniff')
   @ApiOperation({
     summary: 'Descargar el documento',
-    description: 'Solo ADMIN y CARGADOR. Imprimir cuenta como descargar. Queda en la auditoría.',
+    description: 'Requiere permiso de descarga en el departamento. Imprimir cuenta como descargar. Queda en la auditoría.',
   })
   @ApiProduces('application/pdf', 'image/png', 'image/jpeg')
   @ApiOkResponse({ description: 'El archivo original (attachment)' })

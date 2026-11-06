@@ -30,21 +30,21 @@ function guardQuePermite(permitidos: Rol[] | undefined): RolesGuard {
 describe('RolesGuard', () => {
   it('deja pasar si la ruta no tiene @Roles', () => {
     expect(
-      guardQuePermite(undefined).canActivate(contextoCon('CONSULTA')),
+      guardQuePermite(undefined).canActivate(contextoCon('USUARIO')),
     ).toBe(true);
   });
 
   it('deja pasar si el rol está en la lista', () => {
     expect(
-      guardQuePermite(['ADMIN', 'CARGADOR']).canActivate(
-        contextoCon('CARGADOR'),
+      guardQuePermite(['ADMIN', 'USUARIO']).canActivate(
+        contextoCon('USUARIO'),
       ),
     ).toBe(true);
   });
 
   it('responde 403 si el rol no está en la lista', () => {
     expect(() =>
-      guardQuePermite(['ADMIN']).canActivate(contextoCon('CARGADOR')),
+      guardQuePermite(['ADMIN']).canActivate(contextoCon('USUARIO')),
     ).toThrow(ForbiddenException);
   });
 
