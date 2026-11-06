@@ -25,6 +25,7 @@ import { SubirFacturaDto } from './dto/subir-factura.dto';
 import { FacturaPorCobrar } from './factura-por-cobrar.entity';
 import { UsuarioSesion } from '../auth/sesion-usuario';
 import { detectarTipo, escaparLike } from './archivos';
+import { Departamento } from '../departamentos/departamento.entity';
 
 @Injectable()
 export class FacturasPorCobrarService {
@@ -77,6 +78,14 @@ export class FacturasPorCobrarService {
       );
     }
 
+    // 4b. departamento (temporal: General, hasta que el usuario lo elija)
+    const general = await this.dataSource
+      .getRepository(Departamento)
+      .findOneBy({ nombre: 'General' });
+    if (!general) {
+      throw new InternalServerErrorException('Falta el departamento General');
+    }
+
     // 5.Ids y ubicacion del archivo: FAC/2026/10/<uuid>.pdf
     const documentoId = randomUUID();
     const facturaId = randomUUID();
@@ -96,6 +105,8 @@ export class FacturasPorCobrarService {
           tamanoBytes: archivo.size,
           sha256,
           subidoPor: usuario.correo,
+          departamentoId: general.id,
+          estadoLectura: 'NO_APLICA', // los datos los escribio la persona
         });
         await tx.insert(FacturaPorCobrar, {
           ...dto,

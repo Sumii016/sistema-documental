@@ -15,6 +15,8 @@ import { HealthModule } from './health/health.module';
 import { REDIS, RedisModule } from './redis/redis.module';
 import { TiposDocumentoModule } from './tipos-documento/tipos-documento.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
+import { DepartamentosModule } from './departamentos/departamentos.module';
+import { CarpetasModule } from './carpetas/carpetas.module';
 
 @Module({
   imports: [
@@ -34,6 +36,8 @@ import { UsuariosModule } from './usuarios/usuarios.module';
     AuthModule,
     UsuariosModule,
     AuditoriaModule,
+    DepartamentosModule,
+    CarpetasModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
