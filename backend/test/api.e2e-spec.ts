@@ -19,7 +19,7 @@ const ADMIN_CONTRASENA = readFileSync(
   'utf8',
 ).trim();
 
-// un "navegador" minimo: guarda la cookie de sesion y la manda en cada peticion
+// Un "navegador" mínimo: guarda la cookie de sesión y la manda en cada petición
 class Cliente {
   private cookie = '';
 
@@ -39,11 +39,29 @@ class Cliente {
       .find((c) => c.startsWith('sgd.sid='));
     if (nuevaCookie) this.cookie = nuevaCookie.split(';')[0];
 
-    const texto = await respuesta.text();
+    // Los archivos (PDF, imágenes) no son JSON: solo se lee el JSON
+    const esJson = respuesta.headers.get('content-type')?.includes('application/json');
+    const texto = esJson ? await respuesta.text() : '';
+    if (!esJson) await respuesta.arrayBuffer();
     return {
       status: respuesta.status,
       cuerpo: texto ? JSON.parse(texto) : null,
     };
+  }
+
+  /** Sube un archivo como lo hace el navegador (multipart/form-data) */
+  async subir(ruta: string, campos: Record<string, string>, contenido: Buffer, nombre: string) {
+    const formulario = new FormData();
+    for (const [clave, valor] of Object.entries(campos)) formulario.append(clave, valor);
+    formulario.append('archivo', new Blob([new Uint8Array(contenido)]), nombre);
+
+    const respuesta = await fetch(URL_BASE + ruta, {
+      method: 'POST',
+      headers: this.cookie ? { Cookie: this.cookie } : {},
+      body: formulario,
+    });
+    const texto = await respuesta.text();
+    return { status: respuesta.status, cuerpo: texto ? JSON.parse(texto) : null };
   }
 
   login(correo: string, contrasena: string) {
@@ -51,7 +69,7 @@ class Cliente {
   }
 }
 
-// datos aleatorios: cada ejecucion usa usuarios nuevos, sin contrasenas fijas
+// Datos aleatorios: cada ejecución usa usuarios nuevos, sin contraseñas fijas
 const sufijo = Date.now();
 const claveAleatoria = () => randomBytes(18).toString('base64url');
 
@@ -87,7 +105,7 @@ describe('API de punta a punta', () => {
       rol: 'USUARIO',
       contrasena: claveB,
     });
-    // si falla, Jest muestra tambien el mensaje del backend
+    // Si falla, Jest muestra también el mensaje del backend
     expect({ status: c1.status, cuerpo: c1.cuerpo }).toMatchObject({ status: 201 });
     expect({ status: c2.status, cuerpo: c2.cuerpo }).toMatchObject({ status: 201 });
     idA = c1.cuerpo.id;
@@ -98,7 +116,7 @@ describe('API de punta a punta', () => {
   });
 
   afterAll(async () => {
-    // no se borra nada: los usuarios temporales se desactivan
+    // No se borra nada: los usuarios temporales se desactivan
     if (idA) await admin.pedir('PATCH', `/usuarios/${idA}`, { activo: false });
     if (idB) await admin.pedir('PATCH', `/usuarios/${idB}`, { activo: false });
   });
@@ -143,6 +161,256 @@ describe('API de punta a punta', () => {
     it('no puede administrar usuarios (403)', async () => {
       expect((await usuarioA.pedir('GET', '/usuarios')).status).toBe(403);
     });
+
+    it('no puede crear departamentos (403)', async () => {
+      const r = await usuarioA.pedir('POST', '/departamentos', { nombre: 'No debe crearse' });
+      expect(r.status).toBe(403);
+    });
+  });
+
+  describe('departamentos y permisos', () => {
+    let idDepto = '';
+    let idGeneral = '';
+    let idFactura = '';
+
+    beforeAll(async () => {
+      const d = await admin.pedir('POST', '/departamentos', { nombre: `E2E Depto ${sufijo}` });
+      expect({ status: d.status, cuerpo: d.cuerpo }).toMatchObject({ status: 201 });
+      idDepto = d.cuerpo.id;
+
+      const todos = await admin.pedir('GET', '/departamentos');
+      idGeneral =
+        (todos.cuerpo as { id: string; nombre: string }[]).find((x) => x.nombre === 'General')
+          ?.id ?? '';
+
+      // Una factura existente (las de prueba están en General)
+      const f = await admin.pedir('GET', '/facturas-por-cobrar?porPagina=1');
+      idFactura = f.cuerpo.datos[0]?.id ?? '';
+    });
+
+    afterAll(async () => {
+      // Dejar todo como estaba: B sale de General y el departamento de prueba se desactiva
+      if (idGeneral && idB)
+        await admin.pedir('DELETE', `/departamentos/${idGeneral}/miembros/${idB}`);
+      if (idDepto) await admin.pedir('PATCH', `/departamentos/${idDepto}`, { activo: false });
+    });
+
+    it('sin departamentos no ve ninguna factura', async () => {
+      const r = await usuarioA.pedir('GET', '/facturas-por-cobrar');
+      expect(r.status).toBe(200);
+      expect(r.cuerpo.total).toBe(0);
+    });
+
+    it('una factura de otro departamento da 404, no 403', async () => {
+      if (!idFactura) return; // la BD no tiene facturas de prueba
+      expect((await usuarioA.pedir('GET', `/facturas-por-cobrar/${idFactura}`)).status).toBe(404);
+      expect((await usuarioA.pedir('GET', `/facturas-por-cobrar/${idFactura}/archivo`)).status).toBe(404);
+    });
+
+    it('miembro sin permiso de descarga: puede ver (200) pero no descargar (403)', async () => {
+      const m = await admin.pedir('POST', `/departamentos/${idGeneral}/miembros`, {
+        usuarioId: idB,
+        puedeDescargar: false,
+      });
+      expect(m.status).toBe(201);
+      if (!idFactura) return;
+      expect((await usuarioB.pedir('GET', `/facturas-por-cobrar/${idFactura}/archivo`)).status).toBe(200);
+      expect((await usuarioB.pedir('GET', `/facturas-por-cobrar/${idFactura}/descarga`)).status).toBe(403);
+    });
+
+    it('el jefe agrega personas y cambia permisos, pero no nombra jefes', async () => {
+      // ADMIN nombra jefe a B
+      const j = await admin.pedir('POST', `/departamentos/${idDepto}/miembros`, {
+        usuarioId: idB,
+        esJefe: true,
+      });
+      expect(j.status).toBe(201);
+
+      // B (jefe) agrega a A
+      const a = await usuarioB.pedir('POST', `/departamentos/${idDepto}/miembros`, {
+        usuarioId: idA,
+      });
+      expect(a.status).toBe(201);
+      expect(a.cuerpo.puedeCrearCarpetas).toBe(false); // valor por defecto
+
+      // B no puede hacer jefe a A
+      const intento = await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, {
+        esJefe: true,
+      });
+      expect(intento.status).toBe(403);
+
+      // B sí puede darle permiso de crear carpetas
+      const p = await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, {
+        puedeCrearCarpetas: true,
+      });
+      expect(p.status).toBe(200);
+      expect(p.cuerpo.puedeCrearCarpetas).toBe(true);
+    });
+
+    it('un miembro que no es jefe no administra el departamento (403)', async () => {
+      expect((await usuarioA.pedir('GET', `/departamentos/${idDepto}/miembros`)).status).toBe(403);
+    });
+
+    it('un departamento ajeno da 404', async () => {
+      // A no pertenece a General
+      expect((await usuarioA.pedir('GET', `/departamentos/${idGeneral}/miembros`)).status).toBe(404);
+    });
+
+    it('"mios" muestra el departamento con los permisos que dio el jefe', async () => {
+      const r = await usuarioA.pedir('GET', '/departamentos/mios');
+      expect(r.status).toBe(200);
+      expect(r.cuerpo).toContainEqual(
+        expect.objectContaining({ id: idDepto, esJefe: false, puedeCrearCarpetas: true }),
+      );
+    });
+    // ---------- Carpetas (en el departamento de prueba: B es jefe, A puede crear carpetas) ----------
+
+    let idAnio = '';
+    let idMes = '';
+
+    it('un miembro con permiso crea carpetas y subcarpetas', async () => {
+      const anio = await usuarioA.pedir('POST', '/carpetas', { departamentoId: idDepto, nombre: '2026' });
+      expect({ status: anio.status, cuerpo: anio.cuerpo }).toMatchObject({ status: 201 });
+      idAnio = anio.cuerpo.id;
+
+      const mes = await usuarioA.pedir('POST', '/carpetas', {
+        departamentoId: idDepto,
+        padreId: idAnio,
+        nombre: 'Noviembre',
+      });
+      expect(mes.status).toBe(201);
+      idMes = mes.cuerpo.id;
+    });
+
+    it('no repite nombres en el mismo lugar (409) ni acepta / (400)', async () => {
+      const repetida = await usuarioA.pedir('POST', '/carpetas', { departamentoId: idDepto, nombre: '2026' });
+      expect(repetida.status).toBe(409);
+      const conBarra = await usuarioA.pedir('POST', '/carpetas', { departamentoId: idDepto, nombre: 'a/b' });
+      expect(conBarra.status).toBe(400);
+    });
+
+    it('al abrir una carpeta se ve la ruta completa', async () => {
+      const r = await usuarioA.pedir(
+        'GET',
+        `/carpetas/contenido?departamentoId=${idDepto}&carpetaId=${idMes}`,
+      );
+      expect(r.status).toBe(200);
+      expect(r.cuerpo.ruta.map((t: { nombre: string }) => t.nombre)).toEqual(['2026', 'Noviembre']);
+    });
+
+    it('las carpetas de otro departamento dan 404', async () => {
+      const r = await usuarioA.pedir('GET', `/carpetas/contenido?departamentoId=${idGeneral}`);
+      expect(r.status).toBe(404);
+    });
+
+    it('solo el jefe manda a la papelera; se van también las subcarpetas', async () => {
+      expect((await usuarioA.pedir('DELETE', `/carpetas/${idAnio}`)).status).toBe(403);
+
+      const r = await usuarioB.pedir('DELETE', `/carpetas/${idAnio}`);
+      expect(r.status).toBe(200);
+      expect(r.cuerpo.carpetas).toBe(2);
+
+      const raiz = await usuarioA.pedir('GET', `/carpetas/contenido?departamentoId=${idDepto}`);
+      expect(raiz.cuerpo.carpetas).toHaveLength(0);
+      const dentro = await usuarioA.pedir(
+        'GET',
+        `/carpetas/contenido?departamentoId=${idDepto}&carpetaId=${idMes}`,
+      );
+      expect(dentro.status).toBe(404);
+    });
+
+    it('solo ADMIN restaura, y vuelve todo lo que se borró junto', async () => {
+      expect((await usuarioB.pedir('POST', `/carpetas/${idAnio}/restaurar`)).status).toBe(403);
+
+      const papelera = await admin.pedir('GET', `/carpetas/papelera?departamentoId=${idDepto}`);
+      expect(papelera.cuerpo.map((c: { id: string }) => c.id)).toContain(idAnio);
+
+      const r = await admin.pedir('POST', `/carpetas/${idAnio}/restaurar`);
+      expect(r.status).toBe(201);
+      expect(r.cuerpo.carpetas).toBe(2);
+
+      const dentro = await usuarioA.pedir(
+        'GET',
+        `/carpetas/contenido?departamentoId=${idDepto}&carpetaId=${idMes}`,
+      );
+      expect(dentro.status).toBe(200);
+    });
+
+    // ---------- Documentos (en la carpeta "Noviembre" del departamento de prueba) ----------
+
+    let idDoc = '';
+    // PDF mínimo, distinto en cada ejecución (si no, sería un duplicado)
+    const pdf = Buffer.from(`%PDF-1.4\n% prueba e2e ${sufijo}\n%%EOF\n`);
+    const numeroDoc = `E2E-${sufijo}`;
+
+    it('un miembro sube un documento a una carpeta', async () => {
+      const r = await usuarioA.subir(
+        '/documentos',
+        { departamentoId: idDepto, carpetaId: idMes, numeroDocumento: numeroDoc, rtn: '0801-1999-000123' },
+        pdf,
+        'documento de prueba.pdf',
+      );
+      expect({ status: r.status, cuerpo: r.cuerpo }).toMatchObject({ status: 201 });
+      idDoc = r.cuerpo.id;
+      expect(r.cuerpo.rtn).toBe('08011999000123'); // guardado sin guiones
+      expect(r.cuerpo.estadoLectura).toBe('PENDIENTE');
+      expect(r.cuerpo.objectKey).toBeUndefined(); // datos internos nunca salen
+    });
+
+    it('rechaza el mismo archivo otra vez (409) y un archivo falso (400)', async () => {
+      const repetido = await usuarioA.subir('/documentos', { departamentoId: idDepto }, pdf, 'otra vez.pdf');
+      expect(repetido.status).toBe(409);
+      const falso = await usuarioA.subir(
+        '/documentos',
+        { departamentoId: idDepto },
+        Buffer.from('esto no es un PDF'),
+        'falso.pdf',
+      );
+      expect(falso.status).toBe(400);
+    });
+
+    it('no se puede subir a un departamento ajeno (404)', async () => {
+      const r = await usuarioA.subir('/documentos', { departamentoId: idGeneral }, pdf, 'x.pdf');
+      expect(r.status).toBe(404);
+    });
+
+    it('aparece en su carpeta y se encuentra por número, RTN y nombre', async () => {
+      const lista = await usuarioA.pedir('GET', `/documentos?departamentoId=${idDepto}&carpetaId=${idMes}`);
+      expect(lista.cuerpo.datos.map((d: { id: string }) => d.id)).toContain(idDoc);
+
+      for (const q of [numeroDoc, '0801-1999-000123', 'de prueba']) {
+        const r = await usuarioA.pedir('GET', `/documentos/buscar?q=${encodeURIComponent(q)}`);
+        expect(r.status).toBe(200);
+        expect(r.cuerpo.datos.map((d: { id: string }) => d.id)).toContain(idDoc);
+      }
+
+      const excel = await usuarioA.pedir('GET', `/documentos/buscar?q=${numeroDoc}&formato=excel`);
+      expect(excel.cuerpo.total).toBe(0);
+    });
+
+    it('no acepta fechas antes de 2026 (400)', async () => {
+      const r = await usuarioA.pedir('GET', '/documentos/buscar?desde=1800-01-01');
+      expect(r.status).toBe(400);
+    });
+
+    it('si el jefe quita el permiso de descarga: puede ver pero no descargar', async () => {
+      expect((await usuarioA.pedir('GET', `/documentos/${idDoc}/descarga`)).status).toBe(200);
+
+      await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, { puedeDescargar: false });
+
+      expect((await usuarioA.pedir('GET', `/documentos/${idDoc}/archivo`)).status).toBe(200);
+      expect((await usuarioA.pedir('GET', `/documentos/${idDoc}/descarga`)).status).toBe(403);
+    });
+
+    it('solo el jefe lo manda a la papelera; solo ADMIN lo restaura', async () => {
+      expect((await usuarioA.pedir('DELETE', `/documentos/${idDoc}`)).status).toBe(403);
+      expect((await usuarioB.pedir('DELETE', `/documentos/${idDoc}`)).status).toBe(200);
+      expect((await usuarioA.pedir('GET', `/documentos/${idDoc}`)).status).toBe(404);
+
+      expect((await usuarioB.pedir('POST', `/documentos/${idDoc}/restaurar`)).status).toBe(403);
+      expect((await admin.pedir('POST', `/documentos/${idDoc}/restaurar`)).status).toBe(201);
+      expect((await usuarioA.pedir('GET', `/documentos/${idDoc}`)).status).toBe(200);
+    });
   });
 
   describe('rol ADMIN', () => {
@@ -172,13 +440,13 @@ describe('API de punta a punta', () => {
     it('al cambiar el rol de un usuario, su sesión se cierra', async () => {
       expect((await usuarioA.pedir('GET', '/auth/yo')).status).toBe(200);
 
-      // solo hay dos roles: se cambia a ADMIN (al final se desactiva en afterAll)
+      // Solo hay dos roles: se cambia a ADMIN (al final se desactiva en afterAll)
       await admin.pedir('PATCH', `/usuarios/${idA}`, { rol: 'ADMIN' });
 
       expect((await usuarioA.pedir('GET', '/auth/yo')).status).toBe(401);
     });
 
-    it('la auditoría registró los inicios de sesión', async () => {
+    it('la auditoría registró inicios de sesión y cambios de departamento', async () => {
       const r = await admin.pedir('GET', '/auditoria?porPagina=100');
       expect(r.status).toBe(200);
       const acciones = (r.cuerpo as { datos: { accion: string }[] }).datos.map(
@@ -186,6 +454,12 @@ describe('API de punta a punta', () => {
       );
       expect(acciones).toContain('LOGIN_OK');
       expect(acciones).toContain('USUARIO_CREADO');
+      expect(acciones).toContain('DEPARTAMENTO_CREADO');
+      expect(acciones).toContain('MIEMBRO_AGREGADO');
+      expect(acciones).toContain('CARPETA_CREADA');
+      expect(acciones).toContain('CARPETA_RESTAURADA');
+      expect(acciones).toContain('DOCUMENTO_SUBIDO');
+      expect(acciones).toContain('DOCUMENTO_DESCARGADO');
     });
   });
 });

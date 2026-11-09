@@ -1,0 +1,127 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
+import { type Formato, NOMBRES_FORMATO } from '../tipos-archivo';
+
+// '' campo vacio del formulario = no enviado
+const limpiar = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const l = value.trim();
+  return l === '' ? undefined : l;
+};
+// rtn: se aceptan guiones o espacios, se guardan solo los 14 digitos
+const soloDigitos = ({ value }: { value: unknown }) => {
+  const l = limpiar({ value });
+  return typeof l === 'string' ? l.replace(/[\s-]/g, '') : l;
+};
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+class DatosDocumento {
+  @ApiPropertyOptional({ example: 'OTR', description: 'Código del tipo de documento. Por defecto: OTR (Otro)' })
+  @IsOptional()
+  @Transform(limpiar)
+  @Matches(/^[A-Z0-9_-]{2,20}$/)
+  tipo?: string;
+
+  @ApiPropertyOptional({ example: '000-001-01-00001234' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @Length(1, 50)
+  numeroDocumento?: string;
+
+  @ApiPropertyOptional({ example: '08011999000001', description: '14 dígitos (se aceptan guiones)' })
+  @IsOptional()
+  @Transform(soloDigitos)
+  @Matches(/^\d{14}$/, { message: 'El RTN debe tener 14 dígitos' })
+  rtn?: string;
+}
+
+export class SubirDocumentoDto extends DatosDocumento {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  departamentoId!: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Sin carpeta = raíz del departamento' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsUUID()
+  carpetaId?: string;
+}
+
+// solo para que swagger muestre el boton de elegir archivo
+export class SubirDocumentoConArchivoDto extends SubirDocumentoDto {
+  @ApiProperty({ type: 'string', format: 'binary', description: 'PDF, PNG, JPEG o Excel (máx. 20 MB)' })
+  archivo!: unknown;
+}
+
+export class ActualizarDocumentoDto extends DatosDocumento {}
+
+class Paginacion {
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  pagina: number = 1;
+
+  @ApiPropertyOptional({ default: 25, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  porPagina: number = 25;
+}
+
+export class ListarDocumentosDto extends Paginacion {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  departamentoId!: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Sin carpeta = raíz del departamento' })
+  @IsOptional()
+  @IsUUID()
+  carpetaId?: string;
+}
+
+export class BuscarDocumentosDto extends Paginacion {
+  @ApiPropertyOptional({ description: 'Número, RTN (14 dígitos) o parte del nombre del archivo' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @Length(2, 100)
+  q?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Sin departamento = todos los míos' })
+  @IsOptional()
+  @IsUUID()
+  departamentoId?: string;
+
+  @ApiPropertyOptional({ enum: NOMBRES_FORMATO })
+  @IsOptional()
+  @IsIn(NOMBRES_FORMATO)
+  formato?: Formato;
+
+  @ApiPropertyOptional({ example: 'OTR' })
+  @IsOptional()
+  @Matches(/^[A-Z0-9_-]{2,20}$/)
+  tipo?: string;
+
+  @ApiPropertyOptional({ example: '2026-01-01', description: 'Fecha de subida, desde 2026-01-01' })
+  @IsOptional()
+  @Matches(FECHA, { message: 'desde debe tener formato AAAA-MM-DD' })
+  desde?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31', description: 'Fecha de subida, hasta hoy' })
+  @IsOptional()
+  @Matches(FECHA, { message: 'hasta debe tener formato AAAA-MM-DD' })
+  hasta?: string;
+}
+
+export class PapeleraDocumentosDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  departamentoId?: string;
+}

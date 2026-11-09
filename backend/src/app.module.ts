@@ -17,6 +17,7 @@ import { TiposDocumentoModule } from './tipos-documento/tipos-documento.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
 import { DepartamentosModule } from './departamentos/departamentos.module';
 import { CarpetasModule } from './carpetas/carpetas.module';
+import { DocumentosModule } from './documentos/documentos.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { CarpetasModule } from './carpetas/carpetas.module';
     AuditoriaModule,
     DepartamentosModule,
     CarpetasModule,
+    DocumentosModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

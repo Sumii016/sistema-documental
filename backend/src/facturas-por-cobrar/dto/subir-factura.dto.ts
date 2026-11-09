@@ -8,6 +8,7 @@ import {
   IsString,
   Length,
   Matches,
+  IsUUID,
 } from 'class-validator';
 
 const DINERO = { decimal_digits: '0,2' };
@@ -19,6 +20,15 @@ const limpiar = ({ value }: { value: unknown }) => {
 };
 
 export class SubirFacturaDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Departamento destino. Si no se envía: General (temporal)',
+  })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsUUID()
+  departamentoId?: string;
+ 
   @ApiProperty({
     description: 'Número de la factura',
     example: '000-001-01-00000123',

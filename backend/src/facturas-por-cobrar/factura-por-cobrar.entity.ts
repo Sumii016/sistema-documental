@@ -7,7 +7,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { Documento } from '../documentos/documento.entity';
+import { Documento } from '../documentos/documentos.entity';
 
 @Entity('facturas_por_cobrar')
 export class FacturaPorCobrar {

@@ -12,12 +12,15 @@ import {
   DataSource,
   FindOptionsWhere,
   ILike,
+  In,
   LessThanOrEqual,
   MoreThanOrEqual,
   QueryFailedError,
   Repository,
 } from 'typeorm';
-import { Documento } from '../documentos/documento.entity';
+import { AccesoService } from '../departamentos/acceso.service';
+import { Departamento } from '../departamentos/departamento.entity';
+import { Documento } from '../documentos/documentos.entity';
 import { StorageService } from '../storage/storage.service';
 import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
 import { BuscarFacturasDto } from './dto/buscar-facturas.dto';
@@ -25,7 +28,6 @@ import { SubirFacturaDto } from './dto/subir-factura.dto';
 import { FacturaPorCobrar } from './factura-por-cobrar.entity';
 import { UsuarioSesion } from '../auth/sesion-usuario';
 import { detectarTipo, escaparLike } from './archivos';
-import { Departamento } from '../departamentos/departamento.entity';
 
 @Injectable()
 export class FacturasPorCobrarService {
@@ -38,6 +40,7 @@ export class FacturasPorCobrarService {
     private readonly tipos: Repository<TipoDocumento>,
     private readonly dataSource: DataSource,
     private readonly storage: StorageService,
+    private readonly acceso: AccesoService,
   ) {}
 
   async subir(
@@ -45,7 +48,7 @@ export class FacturasPorCobrarService {
     dto: SubirFacturaDto,
     usuario: UsuarioSesion,
   ): Promise<FacturaPorCobrar> {
-    // 1. Validar el archivo por su CONTENIDO, no por su nombre
+    // 1. validar el archivo por su CONTENIDO, no por su nombre
     if (!archivo || archivo.size === 0) {
       throw new BadRequestException('Falta el archivo');
     }
@@ -54,14 +57,30 @@ export class FacturasPorCobrarService {
       throw new BadRequestException('Solo se aceptan archivos PDF, PNG o JPEG');
     }
 
-    // 2.regla entre 2 campos
+    // 2. regla entre 2 campos
     if (dto.fechaVencimiento < dto.fechaEmision) {
       throw new BadRequestException(
         'fechaVencimiento no puede ser anterior a fechaEmision',
       );
     }
 
-    // 3.duplicados
+    // 3. departamento y permiso. Va ANTES de buscar duplicados: quien no tiene
+    //    permiso no debe poder averiguar si un numero de factura existe
+    //    Si no se envia departamento, va a General (temporal, hasta el frontend).
+    const departamento = dto.departamentoId
+      ? await this.dataSource
+          .getRepository(Departamento)
+          .findOneBy({ id: dto.departamentoId, activo: true })
+      : await this.dataSource
+          .getRepository(Departamento)
+          .findOneBy({ nombre: 'General' });
+    if (!departamento) {
+      throw new NotFoundException('No encontrado');
+    }
+    // es de ese departamento y su jefe le permite subir? (404 / 403)
+    await this.acceso.exigir(usuario, departamento.id, 'subir');
+
+    // 3b.duplicados
     if (await this.facturas.existsBy({ numeroFactura: dto.numeroFactura })) {
       throw new ConflictException(`La factura ${dto.numeroFactura} ya existe`);
     }
@@ -76,14 +95,6 @@ export class FacturasPorCobrarService {
       throw new InternalServerErrorException(
         'Falta configurar el tipo de documento FAC',
       );
-    }
-
-    // 4b. departamento (temporal: General, hasta que el usuario lo elija)
-    const general = await this.dataSource
-      .getRepository(Departamento)
-      .findOneBy({ nombre: 'General' });
-    if (!general) {
-      throw new InternalServerErrorException('Falta el departamento General');
     }
 
     // 5.Ids y ubicacion del archivo: FAC/2026/10/<uuid>.pdf
@@ -105,11 +116,13 @@ export class FacturasPorCobrarService {
           tamanoBytes: archivo.size,
           sha256,
           subidoPor: usuario.correo,
-          departamentoId: general.id,
+          departamentoId: departamento.id,
           estadoLectura: 'NO_APLICA', // los datos los escribio la persona
         });
+        const datos = { ...dto };
+        delete datos.departamentoId; // va en el documento, no en la factura
         await tx.insert(FacturaPorCobrar, {
-          ...dto,
+          ...datos,
           id: facturaId,
           documentoId,
           creadoPor: usuario.correo,
@@ -138,7 +151,13 @@ export class FacturasPorCobrarService {
     return factura;
   }
 
-  async buscar(filtros: BuscarFacturasDto) {
+  /** Para la ruta GET :id: revisa que pueda verla */
+  async obtenerConAcceso(id: string, usuario: UsuarioSesion): Promise<FacturaPorCobrar> {
+    await this.verificarAcceso(id, usuario, 'ver');
+    return this.obtener(id);
+  }
+
+  async buscar(filtros: BuscarFacturasDto, usuario: UsuarioSesion) {
     const { numero, cliente, vendedor, desde, hasta, pagina, porPagina } =
       filtros;
 
@@ -146,8 +165,17 @@ export class FacturasPorCobrarService {
       throw new BadRequestException('hasta no puede ser anterior a desde');
     }
 
+    // Solo las facturas de MIS departamentos (ADMIN: null = todas)
+    const visibles = await this.acceso.departamentosVisibles(usuario);
+    if (visibles !== null && visibles.length === 0) {
+      return { datos: [], total: 0, pagina, porPagina, totalPaginas: 0 };
+    }
+
     const where: FindOptionsWhere<FacturaPorCobrar> = {};
-    if (numero) where.numeroFactura = ILike(`${numero}%`);
+    if (visibles !== null) {
+      where.documento = { departamentoId: In(visibles) };
+    }
+    if (numero) where.numeroFactura = ILike(`${escaparLike(numero)}%`);
     if (cliente) where.clienteNombre = ILike(`%${escaparLike(cliente)}%`);
     if (vendedor) where.vendedor = ILike(`%${escaparLike(vendedor)}%`);
     if (desde && hasta) where.fechaEmision = Between(desde, hasta);
@@ -170,15 +198,13 @@ export class FacturasPorCobrarService {
     };
   }
 
-  // Devuelve el archivo original, sin modificar
-  async archivo(id: string): Promise<{ contenido: Buffer; tipo: string; nombre: string; numero: string }> {
-    const factura = await this.facturas.findOne({
-      where: { id },
-      relations: { documento: true },
-    });
-    if (!factura) {
-      throw new NotFoundException(`No existe la factura ${id}`);
-    }
+  // devuelve el archivo original, sin modificar, si el usuario tiene el permiso
+  async archivo(
+    id: string,
+    usuario: UsuarioSesion,
+    permiso: 'ver' | 'descargar',
+  ): Promise<{ contenido: Buffer; tipo: string; nombre: string; numero: string }> {
+    const factura = await this.verificarAcceso(id, usuario, permiso);
     const { objectKey, mimeType } = factura.documento;
     const extension = objectKey.split('.').pop() ?? 'pdf';
     const contenido = await this.storage.obtener(objectKey);
@@ -188,5 +214,26 @@ export class FacturasPorCobrarService {
       nombre: `factura-${factura.numeroFactura}.${extension}`,
       numero: factura.numeroFactura,
     };
+  }
+
+  /**
+   * Busca la factura con su documento y revisa el permiso en SU departamento.
+   * "No encontrado" es el mismo mensaje si no existe o si es de otro departamento:
+   * asi no se puede adivinar que facturas existen.
+   */
+  private async verificarAcceso(
+    id: string,
+    usuario: UsuarioSesion,
+    permiso: 'ver' | 'descargar',
+  ): Promise<FacturaPorCobrar> {
+    const factura = await this.facturas.findOne({
+      where: { id },
+      relations: { documento: true },
+    });
+    if (!factura || factura.documento.eliminadoEn) {
+      throw new NotFoundException('No encontrado');
+    }
+    await this.acceso.exigir(usuario, factura.documento.departamentoId, permiso);
+    return factura;
   }
 }
