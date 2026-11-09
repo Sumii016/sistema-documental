@@ -10,7 +10,6 @@ import { RolesGuard } from './auth/roles.guard';
 import { AlmacenThrottlerRedis } from './comun/almacen-throttler-redis';
 import { configuracion } from './config/configuracion';
 import { DatabaseModule } from './database/database.module';
-import { FacturasPorCobrarModule } from './facturas-por-cobrar/facturas-por-cobrar.module';
 import { HealthModule } from './health/health.module';
 import { REDIS, RedisModule } from './redis/redis.module';
 import { TiposDocumentoModule } from './tipos-documento/tipos-documento.module';
@@ -33,7 +32,6 @@ import { DocumentosModule } from './documentos/documentos.module';
     DatabaseModule,
     HealthModule,
     TiposDocumentoModule,
-    FacturasPorCobrarModule,
     AuthModule,
     UsuariosModule,
     AuditoriaModule,

@@ -128,8 +128,8 @@ describe('API de punta a punta', () => {
       expect((await anonimo.pedir('GET', '/health')).status).toBe(200);
     });
 
-    it('las facturas exigen iniciar sesión (401)', async () => {
-      const r = await anonimo.pedir('GET', '/facturas-por-cobrar');
+    it('los documentos exigen iniciar sesión (401)', async () => {
+      const r = await anonimo.pedir('GET', '/documentos/buscar');
       expect(r.status).toBe(401);
       expect(r.cuerpo.idPeticion).toBeDefined();
     });
@@ -142,8 +142,8 @@ describe('API de punta a punta', () => {
   });
 
   describe('rol USUARIO', () => {
-    it('puede buscar facturas', async () => {
-      expect((await usuarioA.pedir('GET', '/facturas-por-cobrar')).status).toBe(200);
+    it('puede buscar facturas (documentos tipo FAC)', async () => {
+      expect((await usuarioA.pedir('GET', '/documentos/buscar?tipo=FAC')).status).toBe(200);
     });
 
     it('puede ver los tipos de documento', async () => {
@@ -183,8 +183,8 @@ describe('API de punta a punta', () => {
         (todos.cuerpo as { id: string; nombre: string }[]).find((x) => x.nombre === 'General')
           ?.id ?? '';
 
-      // Una factura existente (las de prueba están en General)
-      const f = await admin.pedir('GET', '/facturas-por-cobrar?porPagina=1');
+      // Una factura existente (las de prueba están en General, como documentos tipo FAC)
+      const f = await admin.pedir('GET', '/documentos/buscar?tipo=FAC&porPagina=1');
       idFactura = f.cuerpo.datos[0]?.id ?? '';
     });
 
@@ -196,15 +196,15 @@ describe('API de punta a punta', () => {
     });
 
     it('sin departamentos no ve ninguna factura', async () => {
-      const r = await usuarioA.pedir('GET', '/facturas-por-cobrar');
+      const r = await usuarioA.pedir('GET', '/documentos/buscar?tipo=FAC');
       expect(r.status).toBe(200);
       expect(r.cuerpo.total).toBe(0);
     });
 
     it('una factura de otro departamento da 404, no 403', async () => {
       if (!idFactura) return; // la BD no tiene facturas de prueba
-      expect((await usuarioA.pedir('GET', `/facturas-por-cobrar/${idFactura}`)).status).toBe(404);
-      expect((await usuarioA.pedir('GET', `/facturas-por-cobrar/${idFactura}/archivo`)).status).toBe(404);
+      expect((await usuarioA.pedir('GET', `/documentos/${idFactura}`)).status).toBe(404);
+      expect((await usuarioA.pedir('GET', `/documentos/${idFactura}/archivo`)).status).toBe(404);
     });
 
     it('miembro sin permiso de descarga: puede ver (200) pero no descargar (403)', async () => {
@@ -214,8 +214,8 @@ describe('API de punta a punta', () => {
       });
       expect(m.status).toBe(201);
       if (!idFactura) return;
-      expect((await usuarioB.pedir('GET', `/facturas-por-cobrar/${idFactura}/archivo`)).status).toBe(200);
-      expect((await usuarioB.pedir('GET', `/facturas-por-cobrar/${idFactura}/descarga`)).status).toBe(403);
+      expect((await usuarioB.pedir('GET', `/documentos/${idFactura}/archivo`)).status).toBe(200);
+      expect((await usuarioB.pedir('GET', `/documentos/${idFactura}/descarga`)).status).toBe(403);
     });
 
     it('el jefe agrega personas y cambia permisos, pero no nombra jefes', async () => {
@@ -346,13 +346,22 @@ describe('API de punta a punta', () => {
     it('un miembro sube un documento a una carpeta', async () => {
       const r = await usuarioA.subir(
         '/documentos',
-        { departamentoId: idDepto, carpetaId: idMes, numeroDocumento: numeroDoc, rtn: '0801-1999-000123' },
+        {
+          departamentoId: idDepto,
+          carpetaId: idMes,
+          numeroDocumento: numeroDoc,
+          rtn: '0801-1999-000123',
+          nombre: 'Proveedor Ficticio E2E',
+          fechaDocumento: '2026-11-02',
+        },
         pdf,
         'documento de prueba.pdf',
       );
       expect({ status: r.status, cuerpo: r.cuerpo }).toMatchObject({ status: 201 });
       idDoc = r.cuerpo.id;
       expect(r.cuerpo.rtn).toBe('08011999000123'); // guardado sin guiones
+      expect(r.cuerpo.nombre).toBe('Proveedor Ficticio E2E');
+      expect(r.cuerpo.fechaDocumento).toBe('2026-11-02');
       expect(r.cuerpo.estadoLectura).toBe('PENDIENTE');
       expect(r.cuerpo.objectKey).toBeUndefined(); // datos internos nunca salen
     });
@@ -374,11 +383,11 @@ describe('API de punta a punta', () => {
       expect(r.status).toBe(404);
     });
 
-    it('aparece en su carpeta y se encuentra por número, RTN y nombre', async () => {
+    it('aparece en su carpeta y se encuentra por número, RTN, proveedor y nombre de archivo', async () => {
       const lista = await usuarioA.pedir('GET', `/documentos?departamentoId=${idDepto}&carpetaId=${idMes}`);
       expect(lista.cuerpo.datos.map((d: { id: string }) => d.id)).toContain(idDoc);
 
-      for (const q of [numeroDoc, '0801-1999-000123', 'de prueba']) {
+      for (const q of [numeroDoc, '0801-1999-000123', 'proveedor ficticio', 'de prueba']) {
         const r = await usuarioA.pedir('GET', `/documentos/buscar?q=${encodeURIComponent(q)}`);
         expect(r.status).toBe(200);
         expect(r.cuerpo.datos.map((d: { id: string }) => d.id)).toContain(idDoc);

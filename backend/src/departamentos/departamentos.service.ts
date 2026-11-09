@@ -8,7 +8,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { ILike, In, Not, QueryFailedError, Repository } from 'typeorm';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
-import { escaparLike } from '../facturas-por-cobrar/archivos';
+import { escaparLike } from '../comun/archivos';
 import { Usuario } from '../usuarios/usuario.entity';
 import { AccesoService } from './acceso.service';
 import { Departamento } from './departamento.entity';

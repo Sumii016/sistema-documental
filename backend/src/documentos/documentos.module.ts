@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditoriaModule } from '../auditoria/auditoria.module';
 import { Carpeta } from '../carpetas/carpeta.entity';
 import { DepartamentosModule } from '../departamentos/departamentos.module';
+import { LecturaModule } from '../lectura/lectura.module';
 import { StorageModule } from '../storage/storage.module';
 import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
 import { Documento } from './documentos.entity';
@@ -15,6 +16,7 @@ import { DocumentosService } from './documentos.service';
     DepartamentosModule,
     AuditoriaModule,
     StorageModule,
+    LecturaModule,
   ],
   controllers: [DocumentosController],
   providers: [DocumentosService],

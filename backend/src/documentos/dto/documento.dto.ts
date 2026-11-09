@@ -35,6 +35,19 @@ class DatosDocumento {
   @Transform(soloDigitos)
   @Matches(/^\d{14}$/, { message: 'El RTN debe tener 14 dígitos' })
   rtn?: string;
+
+  @ApiPropertyOptional({ example: 'Taller de Prueba', description: 'Cliente, proveedor o beneficiario' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @Length(2, 150)
+  nombre?: string;
+
+  @ApiPropertyOptional({ example: '2026-11-02', description: 'Fecha que trae el documento' })
+  @IsOptional()
+  @Transform(limpiar)
+  @Matches(FECHA, { message: 'fechaDocumento debe tener formato AAAA-MM-DD' })
+  fechaDocumento?: string;
 }
 
 export class SubirDocumentoDto extends DatosDocumento {
@@ -86,7 +99,7 @@ export class ListarDocumentosDto extends Paginacion {
 }
 
 export class BuscarDocumentosDto extends Paginacion {
-  @ApiPropertyOptional({ description: 'Número, RTN (14 dígitos) o parte del nombre del archivo' })
+  @ApiPropertyOptional({ description: 'Número, RTN (14 dígitos), nombre del cliente/proveedor o parte del nombre del archivo' })
   @IsOptional()
   @Transform(limpiar)
   @IsString()
@@ -103,7 +116,7 @@ export class BuscarDocumentosDto extends Paginacion {
   @IsIn(NOMBRES_FORMATO)
   formato?: Formato;
 
-  @ApiPropertyOptional({ example: 'OTR' })
+  @ApiPropertyOptional({ example: 'FAC', description: 'Código del tipo. FAC = el módulo de Facturas' })
   @IsOptional()
   @Matches(/^[A-Z0-9_-]{2,20}$/)
   tipo?: string;

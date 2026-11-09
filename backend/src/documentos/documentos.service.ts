@@ -11,7 +11,7 @@ import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { Carpeta } from '../carpetas/carpeta.entity';
 import { AccesoService } from '../departamentos/acceso.service';
 import { Departamento } from '../departamentos/departamento.entity';
-import { escaparLike } from '../facturas-por-cobrar/archivos';
+import { escaparLike } from '../comun/archivos';
 import { StorageService } from '../storage/storage.service';
 import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
 import { Documento } from './documentos.entity';
@@ -36,6 +36,8 @@ export interface DocumentoVista {
   tipoCodigo: string;
   numeroDocumento: string | null;
   rtn: string | null;
+  nombre: string | null;
+  fechaDocumento: string | null;
   estadoLectura: string;
   departamentoId: string;
   departamento: string;
@@ -109,6 +111,8 @@ export class DocumentosService {
         subidoPor: usuario.correo,
         numeroDocumento: dto.numeroDocumento ?? null,
         rtn: dto.rtn ?? null,
+        nombreTercero: dto.nombre ?? null,
+        fechaDocumento: dto.fechaDocumento ?? null,
         // excel ya trae sus datos, PDF e imagenes esperan la lectura automatica (B7)
         estadoLectura: esExcel ? 'NO_APLICA' : 'PENDIENTE',
       });
@@ -168,10 +172,10 @@ export class DocumentosService {
       } else {
         consulta.andWhere(
           new Brackets((o) => {
+            const parte = `%${escaparLike(q.toLowerCase())}%`;
             o.where('d.numeroDocumento ILIKE :inicio', { inicio: `${escaparLike(q)}%` })
-              .orWhere('lower(d.nombreOriginal) LIKE :parte', {
-                parte: `%${escaparLike(q.toLowerCase())}%`,
-              });
+              .orWhere('lower(d.nombreTercero) LIKE :parte', { parte })
+              .orWhere('lower(d.nombreOriginal) LIKE :parte', { parte });
           }),
         );
       }
@@ -203,9 +207,11 @@ export class DocumentosService {
     const cambios: Partial<Documento> = {};
     if (dto.numeroDocumento !== undefined) cambios.numeroDocumento = dto.numeroDocumento;
     if (dto.rtn !== undefined) cambios.rtn = dto.rtn;
+    if (dto.nombre !== undefined) cambios.nombreTercero = dto.nombre;
+    if (dto.fechaDocumento !== undefined) cambios.fechaDocumento = dto.fechaDocumento;
     if (dto.tipo !== undefined) cambios.tipoDocumentoId = (await this.tipoPorCodigo(dto.tipo)).id;
     if (Object.keys(cambios).length === 0) {
-      throw new BadRequestException('Envíe al menos un campo: numeroDocumento, rtn o tipo');
+      throw new BadRequestException('Envíe al menos un campo: numeroDocumento, rtn, nombre, fechaDocumento o tipo');
     }
     await this.documentos.update({ id: documento.id }, cambios);
     return this.vista(id);
@@ -241,7 +247,6 @@ export class DocumentosService {
          LEFT JOIN usuarios u ON u.id = d.eliminado_por
         WHERE d.eliminado_en IS NOT NULL
           AND (c.id IS NULL OR c.eliminado_en IS DISTINCT FROM d.eliminado_en)
-          AND NOT EXISTS (SELECT 1 FROM facturas_por_cobrar f WHERE f.documento_id = d.id)
           AND ($1::uuid IS NULL OR d.departamento_id = $1)
         ORDER BY d.eliminado_en DESC
         LIMIT 100`,
@@ -261,7 +266,7 @@ export class DocumentosService {
   // ---------- Ayudantes ----------
 
   /**
-   * documentos de carpetas (sin los de facturas, que tienen su propio modulo)
+   * documentos (las facturas son documentos de tipo FAC)
    * con los nombres de su departamento, carpeta y tipo, nunca devuelve object_key ni sha256
    */
   private consultaBase(): SelectQueryBuilder<Documento> {
@@ -278,6 +283,8 @@ export class DocumentosService {
       .addSelect('t.codigo', 'tipoCodigo')
       .addSelect('d.numeroDocumento', 'numeroDocumento')
       .addSelect('d.rtn', 'rtn')
+      .addSelect('d.nombreTercero', 'nombre')
+      .addSelect("to_char(d.fecha_documento, 'YYYY-MM-DD')", 'fechaDocumento')
       .addSelect('d.estadoLectura', 'estadoLectura')
       .addSelect('d.departamentoId', 'departamentoId')
       .addSelect('dep.nombre', 'departamento')
@@ -285,8 +292,7 @@ export class DocumentosService {
       .addSelect('c.nombre', 'carpeta')
       .addSelect('d.subidoPor', 'subidoPor')
       .addSelect('d.subidoEn', 'subidoEn')
-      .where('d.eliminadoEn IS NULL')
-      .andWhere('NOT EXISTS (SELECT 1 FROM facturas_por_cobrar f WHERE f.documento_id = d.id)');
+      .where('d.eliminadoEn IS NULL');
   }
 
   private async paginar(consulta: SelectQueryBuilder<Documento>, pagina: number, porPagina: number) {
@@ -308,7 +314,7 @@ export class DocumentosService {
   }
 
   /**
-   * el documento (activo, que no sea de una factura) y el permiso en SU departamento
+   * el documento (activo) y el permiso en SU departamento
    * mismo "No encontrado" si no existe o si es de otro departamento
    */
   private async conAcceso(

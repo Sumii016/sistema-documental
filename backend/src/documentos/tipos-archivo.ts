@@ -1,4 +1,4 @@
-import { detectarTipo } from '../facturas-por-cobrar/archivos';
+import { detectarTipo } from '../comun/archivos';
 
 export const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const MIME_XLS = 'application/vnd.ms-excel';
@@ -16,9 +16,9 @@ const FIRMA_ZIP = 0x04034b50; // "PK\x03\x04": un .xlsx por dentro es un ZIP
 const FIRMA_OLE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]); // .xls (Office 97-2003)
 
 /**
- * detecta el tipo REAL por los bytes del archivo, nunca por la extension
- * PDF, PNG y JPEG los reconoce detectarTipo(); aqui se agrega Excel
- * los Excel con macros se rechazan: pueden traer codigo.
+ * detecta el tipo REAL por los bytes del archivo (nunca por la extension)
+ * PDF, PNG y JPEG los reconoce detectarTipo(); aqui se agrega excel
+ * los excel con macros se rechazan: pueden traer codigo
  */
 export function detectarTipoDocumento(b: Buffer): { mime: string; ext: string } | null {
   const base = detectarTipo(b);
@@ -43,8 +43,8 @@ export function detectarTipoDocumento(b: Buffer): { mime: string; ext: string } 
 
 /**
  * cabecera Content-Disposition segura para un nombre escrito por una persona
- * un nombre con comillas o saltos de linea podria "romper" la cabecera http,
- * por eso va una version solo-ASCII y otra codificada (filename*), que entienden los navegadores.
+ * Un nombre con comillas o saltos de linea podria "romper" la cabecera http,
+ * por eso va una version solo-ASCII y otra codificada (filename*), que entienden los navegadoress
  */
 export function disposicion(modo: 'inline' | 'attachment', nombre: string): string {
   const ascii = nombre

@@ -1,15 +1,18 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
   StreamableFile,
+  UnprocessableEntityException,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -37,6 +40,7 @@ import {
 import { Roles } from '../auth/roles.decorator';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { UsuarioActual } from '../auth/usuario-actual.decorator';
+import { LecturaService } from '../lectura/lectura.service';
 import { DocumentosService } from './documentos.service';
 import {
   ActualizarDocumentoDto,
@@ -46,7 +50,7 @@ import {
   SubirDocumentoConArchivoDto,
   SubirDocumentoDto,
 } from './dto/documento.dto';
-import { disposicion } from './tipos-archivo';
+import { detectarTipoDocumento, disposicion, MIME_XLS, MIME_XLSX } from './tipos-archivo';
 
 const MAX_BYTES = 20 * 1024 * 1024; // 20 MB, igual que el CHECK de la BD
 
@@ -58,7 +62,44 @@ export class DocumentosController {
   constructor(
     private readonly servicio: DocumentosService,
     private readonly auditoria: AuditoriaService,
+    private readonly lectura: LecturaService,
   ) {}
+
+  @Post('leer')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES, files: 1, fields: 0 } }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['archivo'],
+      properties: { archivo: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({
+    summary: 'Leer un documento y SUGERIR número, RTN, nombre y fecha',
+    description:
+      'No guarda nada: sirve para llenar el formulario antes de subir. PDF con texto: inmediato. Escaneo: OCR, 2-10 s por página.',
+  })
+  @ApiOkResponse({ description: '{ campos, advertencias }' })
+  @ApiBadRequestResponse({ description: 'Falta el archivo o el tipo no es válido' })
+  async leer(@UploadedFile() archivo: Express.Multer.File | undefined) {
+    if (!archivo || archivo.size === 0) throw new BadRequestException('Falta el archivo');
+    const tipo = detectarTipoDocumento(archivo.buffer);
+    if (!tipo) throw new BadRequestException('Solo se aceptan PDF, PNG, JPEG o Excel sin macros');
+    if (tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS) {
+      return { campos: {}, advertencias: ['Los Excel no se leen automáticamente. Llene los datos a mano.'] };
+    }
+    try {
+      return await this.lectura.leerCampos(archivo.buffer, tipo.mime);
+    } catch {
+      // sin detalles ni texto: son datos de clientes
+      throw new UnprocessableEntityException('No se pudo leer el archivo. Llene los datos a mano.');
+    }
+  }
 
   @Post()
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
@@ -177,7 +218,7 @@ export class DocumentosController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Corregir número, RTN o tipo', description: 'Requiere permiso de subir.' })
+  @ApiOperation({ summary: 'Corregir número, RTN, nombre, fecha o tipo', description: 'Requiere permiso de subir.' })
   @ApiForbiddenResponse({ description: 'Su jefe no le permite subir' })
   async actualizar(
     @Param('id', ParseUUIDPipe) id: string,

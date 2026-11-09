@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, FindOptionsWhere, ILike, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
-import { escaparLike } from '../facturas-por-cobrar/archivos';
+import { escaparLike } from '../comun/archivos';
 import type { ContextoPeticion } from './contexto-peticion.decorator';
 import { BuscarAuditoriaDto } from './dto/buscar-auditoria.dto';
 import { Accion, RegistroAuditoria } from './registro-auditoria.entity';

@@ -1,6 +1,12 @@
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
-export const ESTADOS_LECTURA = ['PENDIENTE', 'LEIDO', 'ERROR', 'NO_APLICA'] as const;
+export const ESTADOS_LECTURA = [
+  'PENDIENTE', // en la cola del OCR
+  'PROCESANDO', // se esta leyendo ahora
+  'LEIDO',
+  'ERROR',
+  'NO_APLICA', // excel, o datos escritos a mano
+] as const;
 export type EstadoLectura = (typeof ESTADOS_LECTURA)[number];
 
 @Entity('documentos')
@@ -14,7 +20,7 @@ export class Documento {
   @Column({ name: 'departamento_id', type: 'uuid' })
   departamentoId!: string;
 
-  // null = en la raíz del departamento (por ejemplo, las facturas)
+  // null = en la raiz del departamento (por ejemplo, las facturas)
   @Column({ name: 'carpeta_id', type: 'uuid', nullable: true })
   carpetaId!: string | null;
 
@@ -39,18 +45,32 @@ export class Documento {
   @Column({ name: 'subido_en', type: 'timestamptz', default: () => 'now()' })
   subidoEn!: Date;
 
-  // lo encuentra la lectura automatica (se puede corregir a mano)
+  // datos que encuentra la lectura automatica (se pueden corregir a mano)
   @Column({ name: 'numero_documento', type: 'varchar', length: 50, nullable: true })
   numeroDocumento!: string | null;
 
   @Column({ type: 'varchar', length: 14, nullable: true })
   rtn!: string | null;
 
+  // cliente, proveedor o beneficiario que aparece en el documento
+  @Column({ name: 'nombre_tercero', type: 'varchar', length: 150, nullable: true })
+  nombreTercero!: string | null;
+
+  // La fecha que trae el documento (aaaa-mm-dd); distinta de subidoEn
+  @Column({ name: 'fecha_documento', type: 'date', nullable: true })
+  fechaDocumento!: string | null;
+
   @Column({ name: 'estado_lectura', type: 'varchar', length: 20, default: 'PENDIENTE' })
   estadoLectura!: EstadoLectura;
 
   @Column({ name: 'leido_en', type: 'timestamptz', nullable: true })
   leidoEn!: Date | null;
+
+  @Column({ name: 'intentos_lectura', type: 'smallint', default: 0 })
+  intentosLectura!: number;
+
+  @Column({ name: 'lectura_iniciada_en', type: 'timestamptz', nullable: true })
+  lecturaIniciadaEn!: Date | null;
 
   // papelera
   @Column({ name: 'eliminado_en', type: 'timestamptz', nullable: true })
