@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Copiados automáticamente por scripts/copiar-pdfjs.mjs
+public/pdfjs/

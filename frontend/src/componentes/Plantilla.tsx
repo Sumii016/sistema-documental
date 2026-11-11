@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { ChevronsUpDown, FileText, History, LogOut, Upload, Users, type LucideIcon } from 'lucide-react';
+import { Building2, ChevronsUpDown, FileText, Folder, History, LogOut, Search, Trash2, Upload, Users, Files, type LucideIcon } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -11,26 +11,15 @@ import {
   SidebarProvider, SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { useSesion } from '@/sesion';
-import { NOMBRE_ROL, type Rol } from '@/tipos';
+import { NOMBRE_ROL } from '@/tipos';
 import logo from '@/assets/logo-didemo.png';
 
 interface Opcion {
   ruta: string;
   texto: string;
   icono: LucideIcon;
-  roles?: Rol[]; // si no se indica, lo ven todos
+  visible?: boolean; // si no se indica, lo ven todos
 }
-
-// para agregar un modulo nuevo se agrega una linea aqui
-const MODULOS: Opcion[] = [
-  { ruta: '/', texto: 'Facturas por cobrar', icono: FileText },
-  { ruta: '/subir', texto: 'Subir factura', icono: Upload, roles: ['ADMIN', 'CARGADOR'] },
-];
-
-const ADMINISTRACION: Opcion[] = [
-  { ruta: '/usuarios', texto: 'Usuarios', icono: Users, roles: ['ADMIN'] },
-  { ruta: '/actividad', texto: 'Actividad', icono: History, roles: ['ADMIN'] },
-];
 
 function iniciales(nombre: string): string {
   return nombre
@@ -53,7 +42,7 @@ function GrupoMenu({ titulo, opciones, actual }: { titulo: string; opciones: Opc
               <SidebarMenuButton
                 asChild
                 size="lg"
-                isActive={actual === ruta}
+                isActive={actual === ruta || actual.startsWith(`${ruta}/`)}
                 className="text-[15px] data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:hover:bg-primary data-[active=true]:hover:text-primary-foreground"
               >
                 <NavLink to={ruta} end>
@@ -66,35 +55,63 @@ function GrupoMenu({ titulo, opciones, actual }: { titulo: string; opciones: Opc
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
-  );
+  ); 
 }
 
 export default function Plantilla() {
-  const { usuario, cerrar } = useSesion();
+  const { usuario, departamentos, cerrar } = useSesion();
   const { pathname } = useLocation();
   const navegar = useNavigate();
   if (!usuario) return null;
 
-  // el menu solo muestra lo que el rol puede usar (el backend igual lo protege)
-  const puedeVer = (o: Opcion) => !o.roles || o.roles.includes(usuario.rol);
+  // el menu solo muestra lo que la persona puede usar (el backend igual lo protege)
+  const esAdmin = usuario.rol === 'ADMIN';
+  const puedeVer = (o: Opcion) => o.visible !== false;
 
+  const MODULOS: Opcion[] = [
+    { ruta: '/facturas', texto: 'Facturas', icono: FileText },
+    { ruta: '/otros', texto: 'Otros documentos', icono: Files },
+    { ruta: '/buscar', texto: 'Buscar documentos', icono: Search },
+    {
+      ruta: '/subir',
+      texto: 'Subir documento',
+      icono: Upload,
+      visible: departamentos.some((d) => d.puedeSubir),
+    },
+  ];
+
+  // Un acceso por cada departamento del usuario (ADMIN: todos)
+  const DEPARTAMENTOS: Opcion[] = departamentos.map((d) => ({
+    ruta: `/departamentos/${d.id}`,
+    texto: d.nombre,
+    icono: Folder,
+  }));
+
+  const ADMINISTRACION: Opcion[] = [
+    { ruta: '/admin/departamentos', texto: 'Departamentos', icono: Building2, visible: esAdmin },
+    { ruta: '/usuarios', texto: 'Usuarios', icono: Users, visible: esAdmin },
+    { ruta: '/admin/papelera', texto: 'Papelera', icono: Trash2, visible: esAdmin },
+    { ruta: '/actividad', texto: 'Actividad', icono: History, visible: esAdmin },
+  ];
+ 
   async function salir() {
     await cerrar();
     navegar('/login', { replace: true });
   }
-
+ 
   return (
     <SidebarProvider>
       <Sidebar>
         <SidebarHeader className="px-5 py-6">
           <img src={logo} alt="DIDEMO · Distribuidora de Motores S.A. — Honda" className="h-12 w-full object-contain object-left" />
         </SidebarHeader>
-
+ 
         <SidebarContent className="px-2">
           <GrupoMenu titulo="Módulos" opciones={MODULOS.filter(puedeVer)} actual={pathname} />
+          <GrupoMenu titulo="Departamentos" opciones={DEPARTAMENTOS} actual={pathname} />
           <GrupoMenu titulo="Administración" opciones={ADMINISTRACION.filter(puedeVer)} actual={pathname} />
         </SidebarContent>
-
+ 
         <SidebarFooter className="p-4">
           <SidebarMenu>
             <SidebarMenuItem>
@@ -106,12 +123,12 @@ export default function Plantilla() {
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-
+ 
       <SidebarInset className="bg-[#f4f3f1]">
         <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-white/85 px-4 backdrop-blur sm:px-6">
           <SidebarTrigger aria-label="Mostrar u ocultar el menú" />
           <div className="flex-1" />
-
+ 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-muted">
@@ -140,7 +157,7 @@ export default function Plantilla() {
             </DropdownMenuContent>
           </DropdownMenu>
         </header>
-
+ 
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-8">
           <Outlet />
         </main>

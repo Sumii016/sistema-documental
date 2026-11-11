@@ -2,7 +2,21 @@
 // - extraerTextoPdf(): el texto que el PDF ya trae (PDF generado por SAP, Odoo, etc.)
 // - renderizarPaginas(): "fotografía" de cada página, para pasarla al OCR (PDF escaneado)
 
+import { dirname, join } from 'node:path';
+
 const MAX_PAGINAS = 5;
+
+// Carpeta de pdfjs-dist. De ahí salen:
+// - wasm/: decodificadores de las imágenes que usan los ESCÁNERES (JPEG 2000, JBIG2).
+//   Sin ellos, un PDF escaneado se "dibuja" en blanco y el OCR no lee nada.
+// - standard_fonts/: letras estándar, para dibujar bien los PDF que no traen sus fuentes.
+const CARPETA_PDFJS = dirname(require.resolve('pdfjs-dist/package.json'));
+// pdfjs exige que terminen en "/" (en Windows las rutas usan "\": se cambian por "/")
+const carpeta = (nombre: string) => `${join(CARPETA_PDFJS, nombre).replace(/\\/g, '/')}/`;
+const RECURSOS = {
+  wasmUrl: carpeta('wasm'),
+  standardFontDataUrl: carpeta('standard_fonts'),
+};
 const TIEMPO_MAXIMO_MS = 15_000;
 
 interface ItemTexto {
@@ -27,6 +41,7 @@ async function abrir(contenido: Buffer) {
     disableFontFace: true,
     useSystemFonts: false,
     verbosity: 0, // sin mensajes en consola
+    ...RECURSOS,
   });
   // Si tarda demasiado (PDF dañado o malicioso), se cancela y la promesa falla
   const temporizador = setTimeout(() => void tarea.destroy(), TIEMPO_MAXIMO_MS);

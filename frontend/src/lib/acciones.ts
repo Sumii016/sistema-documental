@@ -22,6 +22,20 @@ export const ETIQUETA_ACCION: Record<Accion, string> = {
     USUARIO_CREADO: 'Creó usuario',
     USUARIO_ACTUALIZADO: 'Actualizó usuario',
     CONTRASENA_RESTABLECIDA: 'Restableció contraseña',
+    DEPARTAMENTO_CREADO: 'Creó un departamento',
+    DEPARTAMENTO_ACTUALIZADO: 'Cambió un departamento',
+    MIEMBRO_AGREGADO: 'Agregó a una persona',
+    MIEMBRO_ACTUALIZADO: 'Cambió permisos',
+    MIEMBRO_QUITADO: 'Quitó a una persona',
+    CARPETA_CREADA: 'Creó una carpeta',
+    CARPETA_RENOMBRADA: 'Renombró una carpeta',
+    CARPETA_ELIMINADA: 'Mandó una carpeta a la papelera',
+    CARPETA_RESTAURADA: 'Restauró una carpeta',
+    DOCUMENTO_SUBIDO: 'Subió el documento',
+    DOCUMENTO_DESCARGADO: 'Descargó el documento',
+    DOCUMENTO_ACTUALIZADO: 'Editó los datos',
+    DOCUMENTO_ELIMINADO: 'Mandó el documento a la papelera',
+    DOCUMENTO_RESTAURADO: 'Restauró el documento',
 };
 
 // fondos claros con texto oscuro: se leen bien y se distinguen tambien por el texto

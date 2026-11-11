@@ -138,8 +138,7 @@ export class DocumentosService {
 
   /** busqueda en todos MIS departamentos (o en uno), con filtros */
   async buscar(filtros: BuscarDocumentosDto, usuario: UsuarioSesion) {
-    const { q, departamentoId, formato, tipo, desde, hasta, pagina, porPagina } = filtros;
-
+    const { q, departamentoId, formato, tipo, excluirTipo, desde, hasta, pagina, porPagina } = filtros;
     // fechas: desde el inicio del sistema hasta hoy (el navegador se puede saltar, el backend no)
     const hoy = hoyHonduras();
     for (const fecha of [desde, hasta]) {
@@ -182,6 +181,7 @@ export class DocumentosService {
     }
     if (formato) consulta.andWhere('d.mimeType IN (:...mimes)', { mimes: [...FORMATOS[formato]] });
     if (tipo) consulta.andWhere('t.codigo = :tipo', { tipo });
+    if (excluirTipo) consulta.andWhere('t.codigo <> :excluirTipo', { excluirTipo });
     if (desde) consulta.andWhere('d.subidoEn >= :desde', { desde: `${desde}T00:00:00-06:00` });
     if (hasta) consulta.andWhere('d.subidoEn <= :hasta', { hasta: `${hasta}T23:59:59.999-06:00` });
 

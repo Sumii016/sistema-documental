@@ -27,16 +27,14 @@ import { fechaHora } from '@/lib/formato';
 import { useSesion } from '@/sesion';
 import { NOMBRE_ROL, type Rol, type UsuarioAdmin } from '@/tipos';
 
-const ROLES: Rol[] = ['CONSULTA', 'CARGADOR', 'ADMIN'];
+const ROLES: Rol[] = ['USUARIO', 'ADMIN'];
 const DESCRIPCION_ROL: Record<Rol, string> = {
-  CONSULTA: 'Solo buscar y ver documentos',
-  CARGADOR: 'Además puede subir y descargar',
-  ADMIN: 'Todo, incluido usuarios y actividad',
+  USUARIO: 'Lo que puede hacer lo decide cada departamento (Equipo)',
+  ADMIN: 'Todo: usuarios, departamentos, papelera y actividad',
 };
 const COLOR_ROL: Record<Rol, string> = {
   ADMIN: 'bg-[#232323] text-white',
-  CARGADOR: 'bg-[#fbeaeb] text-[#8e0f18]',
-  CONSULTA: 'bg-slate-100 text-slate-700',
+  USUARIO: 'bg-slate-100 text-slate-700',
 };
 const MIN_CONTRASENA = 12;
 
@@ -90,7 +88,7 @@ function DialogoUsuario({ usuario, esYo, cerrar, listo }: {
   const editando = usuario !== null;
   const [correo, setCorreo] = useState(usuario?.correo ?? '');
   const [nombre, setNombre] = useState(usuario?.nombre ?? '');
-  const [rol, setRol] = useState<Rol>(usuario?.rol ?? 'CONSULTA');
+  const [rol, setRol] = useState<Rol>(usuario?.rol ?? 'USUARIO');
   const [contrasena, setContrasena] = useState(() => (editando ? '' : generarContrasena()));
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -115,7 +113,7 @@ function DialogoUsuario({ usuario, esYo, cerrar, listo }: {
         });
         toast.success(`Usuario ${correo.trim()} creado.`);
       }
-      listo();
+      toast.success(`Usuario ${correo.trim()} creado. Para que vea documentos, agrégalo en Departamentos → Equipo.`);
     } catch (err) {
       setError(mensaje(err, 'No se pudo guardar.'));
     } finally {

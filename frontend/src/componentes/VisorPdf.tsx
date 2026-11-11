@@ -7,6 +7,16 @@ import { Skeleton } from '@/components/ui/skeleton';
 // el "trabajador" de PDF.js corre aparte para no congelar la pagina
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 
+// Donde estan los decodificadores y fuentes de pdf.js (los copia vite-plugin-static-copy)
+// - wasm: imagenes de los ESCANERES (JBIG2 = texto en blanco y negro, JPEG 2000)
+//   sin esto, un escaneo se ve casi en blanco
+// va FUERA del componente: si cambiara en cada render, el PDF se volveria a cargar
+const OPCIONES_PDF = {
+  wasmUrl: '/pdfjs/wasm/',
+  cMapUrl: '/pdfjs/cmaps/',
+  standardFontDataUrl: '/pdfjs/standard_fonts/',
+};
+
 export default function VisorPdf({ datos }: { datos: ArrayBuffer }) {
   const [paginas, setPaginas] = useState(0);
   const [pagina, setPagina] = useState(1);
@@ -28,7 +38,7 @@ export default function VisorPdf({ datos }: { datos: ArrayBuffer }) {
 
   return (
     <div className="flex flex-col gap-3">
-      {/* ---- Barra: paginas y zoom (sin descargar ni imprimir) ---- */}
+      {/* ---- Barra: páginas y zoom (sin descargar ni imprimir) ---- */}
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
         <div className="flex items-center gap-1">
           <Button variant="outline" size="icon" aria-label="Página anterior"
@@ -62,9 +72,10 @@ export default function VisorPdf({ datos }: { datos: ArrayBuffer }) {
         className="max-h-[75vh] select-none overflow-auto rounded-lg border bg-muted/50 print:hidden"
         onContextMenu={(e) => e.preventDefault()}
       >
-                <Suspense fallback={<Skeleton className="aspect-[8.5/11] w-full" />}>
+        <Suspense fallback={<Skeleton className="aspect-[8.5/11] w-full" />}>
           <Document
             file={archivo}
+            options={OPCIONES_PDF}
             onLoadSuccess={({ numPages }) => {
               setPaginas(numPages);
               setPagina(1);
@@ -84,7 +95,7 @@ export default function VisorPdf({ datos }: { datos: ArrayBuffer }) {
 
       {/* si alguien presiona Ctrl+P, en lugar del documento sale esto */}
       <p className="hidden print:block">
-        La impresion de documentos esta deshabilitada. Si tienes permiso, usa "Descargar".
+        La impresión de documentos está deshabilitada. Si tienes permiso, usa "Descargar".
       </p>
     </div>
   );

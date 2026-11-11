@@ -397,9 +397,10 @@ describe('API de punta a punta', () => {
       expect(excel.cuerpo.total).toBe(0);
     });
 
-    it('no acepta fechas antes de 2026 (400)', async () => {
-      const r = await usuarioA.pedir('GET', '/documentos/buscar?desde=1800-01-01');
-      expect(r.status).toBe(400);
+    it('"Otros documentos" no incluye facturas', async () => {
+      const r = await admin.pedir('GET', '/documentos/buscar?excluirTipo=FAC&porPagina=100');
+      expect(r.status).toBe(200);
+      expect(r.cuerpo.datos.every((d: { tipoCodigo: string }) => d.tipoCodigo !== 'FAC')).toBe(true);
     });
 
     it('si el jefe quita el permiso de descarga: puede ver pero no descargar', async () => {

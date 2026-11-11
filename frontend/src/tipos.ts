@@ -1,4 +1,6 @@
-export type Rol = 'ADMIN' | 'CARGADOR' | 'CONSULTA';
+import Usuarios from "./paginas/Usuarios";
+
+export type Rol = 'ADMIN' | 'USUARIO';
 
 // lo mismo que devuelve el backend en /auth/login y auth/yo
 export interface Usuario {
@@ -10,33 +12,59 @@ export interface Usuario {
 
 export const NOMBRE_ROL: Record<Rol, string> = {
     ADMIN: 'Administrador',
-    CARGADOR: 'Cargador',
-    CONSULTA: 'Consulta',
-}
+    USUARIO: 'Usuario',
+};
 
-// lo que devuelve GET /facturas-por-cobrar en cada fila
-export interface FacturaPorCobrar {
+// GET /departamentos/mios: mis departamentos y lo que puedo hacer en cada uno
+export interface MiDepartamento {
   id: string;
-  numeroFactura: string;
-  cai: string;
-  fechaEmision: string;      // 'AAAA-MM-DD'
-  fechaVencimiento: string;
-  clienteNombre: string;
-  clienteRtn: string | null;
-  vendedor: string;
-  sucursal: string;
-  condicionPago: string;
-  moneda: string;            // 'HNL' o 'USD'
-  subtotal: string;          // los montos llegan como texto para no perder centavos
-  isv15: string;
-  isv18: string;
-  total: string;
-  referenciaOdoo: string | null;
-  creadoPor: string;
-  creadoEn: string;
+  nombre: string;
+  esJefe: boolean;
+  puedeSubir: boolean;
+  puedeDescargar: boolean;
+  puedeCrearCarpetas: boolean;
 }
 
-// respuesta paginada del backend (sirve para cualquier modulo)
+export type EstadoLectura = 'PENDIENTE' | 'PROCESANDO' | 'LEIDO' | 'ERROR' | 'NO_APLICA';
+
+// un documento como lo devuelve el backend (las facturas son documentos de tipo FAC)
+
+export interface Documento {
+  id: string;
+  nombreOriginal: string;
+  mimeType: string;
+  tamanoBytes: number;
+  tipo: string; // "factura", "Otro" ...
+  tipoCodigo: string; // "FAC", "OTR" ...
+  numeroDocumento: string  | null;
+  rtn: string | null;
+  nombre: string | null; //cliente, proveedor o beneficiario
+  fechaDocumento: string | null; // "AAAA-MM-DD"
+  estadoLectura: EstadoLectura;
+  departamentoId: string;
+  departamento: string;
+  carpetaId: string | null;
+  carpeta: string | null;
+  subidoPor: string;
+  subidoEn: string;
+}
+
+// lo que sugiere POST /documentos/leer
+export interface DatosLeidos {
+  numeroDocumento?: string;
+  rtn?: string;
+  nombre?: string;
+  fechaDocumento?: string;
+}
+
+export interface TipoDocumento {
+  id: number;
+  codigo: string;
+  nombre: string;
+  activo: boolean;
+}
+
+//respuesta paginada del backend (sirve para cualquier modulo)
 export interface Pagina<T> {
   datos: T[];
   total: number;
@@ -45,7 +73,8 @@ export interface Pagina<T> {
   totalPaginas: number;
 }
 
-// las acciones que registra la auditoria (igual que ACCIONES en el backend)
+// las acciones que registra la auditoria (ihual que ACCIONES en el backend )
+
 export type Accion =
   | 'LOGIN_OK'
   | 'LOGIN_FALLIDO'
@@ -55,7 +84,21 @@ export type Accion =
   | 'DOCUMENTO_VISTO'
   | 'USUARIO_CREADO'
   | 'USUARIO_ACTUALIZADO'
-  | 'CONTRASENA_RESTABLECIDA';
+  | 'CONTRASENA_RESTABLECIDA'
+  | 'DEPARTAMENTO_CREADO'
+  | 'DEPARTAMENTO_ACTUALIZADO'
+  | 'MIEMBRO_AGREGADO'
+  | 'MIEMBRO_ACTUALIZADO'
+  | 'MIEMBRO_QUITADO'
+  | 'CARPETA_CREADA'
+  | 'CARPETA_RENOMBRADA'
+  | 'CARPETA_ELIMINADA'
+  | 'CARPETA_RESTAURADA'
+  | 'DOCUMENTO_SUBIDO'
+  | 'DOCUMENTO_DESCARGADO'
+  | 'DOCUMENTO_ACTUALIZADO'
+  | 'DOCUMENTO_ELIMINADO'
+  | 'DOCUMENTO_RESTAURADO';
 
 // un registro de GET /auditoria
 export interface RegistroAuditoria {

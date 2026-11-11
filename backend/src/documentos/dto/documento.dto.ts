@@ -121,6 +121,11 @@ export class BuscarDocumentosDto extends Paginacion {
   @Matches(/^[A-Z0-9_-]{2,20}$/)
   tipo?: string;
 
+  @ApiPropertyOptional({ example: 'FAC', description: 'Excluir un tipo (Otros documentos excluye FAC)' })
+  @IsOptional()
+  @Matches(/^[A-Z0-9_-]{2,20}$/)
+  excluirTipo?: string;
+
   @ApiPropertyOptional({ example: '2026-01-01', description: 'Fecha de subida, desde 2026-01-01' })
   @IsOptional()
   @Matches(FECHA, { message: 'desde debe tener formato AAAA-MM-DD' })
