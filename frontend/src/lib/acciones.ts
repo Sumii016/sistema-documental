@@ -36,6 +36,8 @@ export const ETIQUETA_ACCION: Record<Accion, string> = {
     DOCUMENTO_ACTUALIZADO: 'Editó los datos',
     DOCUMENTO_ELIMINADO: 'Mandó el documento a la papelera',
     DOCUMENTO_RESTAURADO: 'Restauró el documento',
+    CONTRASENA_CAMBIADA: 'Cambió su contraseña',
+    DOCUMENTO_MOVIDO: 'Movió un documento',
 };
 
 // fondos claros con texto oscuro: se leen bien y se distinguen tambien por el texto

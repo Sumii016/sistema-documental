@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
-import { AlertTriangle, ArrowLeft, FileSpreadsheet, FileText, Files, Loader2, Receipt, Sparkles, Upload, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { AlertTriangle, ArrowLeft, FileSpreadsheet, FileText, Loader2, Sparkles, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -12,6 +12,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import SelectorCarpeta from '@/componentes/SelectorCarpeta';
 import VisorImagen from '@/componentes/VisorImagen';
 import VisorPdf from '@/componentes/VisorPdf';
 import { cn } from '@/lib/utils';
@@ -19,10 +20,11 @@ import { api, ErrorApi } from '@/api';
 import { ACEPTADOS, esExcel, EXTENSIONES_ACEPTADAS, hoy, MAX_MB, tamano, tipoDeArchivo } from '@/lib/documentos';
 import { fecha } from '@/lib/formato';
 import { useSesion } from '@/sesion';
-import type { DatosLeidos, Documento, TipoDocumento } from '@/tipos';
+import { arbolActivo, pedirArbol, type Arbol } from '@/lib/modulos';
+import type { DatosLeidos, Documento } from '@/tipos';
 
-// dos apartados: Factura u Otro documento
-type Apartado = 'factura' | 'otro';
+// Valor del selector de módulo para los tipos sin módulo (Contrato, Otro)
+const SUELTOS = 'sueltos';
 
 // solo los datos esenciales para encontrar el documento despues
 interface Datos {
@@ -60,42 +62,22 @@ function CampoForm({ id, etiqueta, leido, children }: {
   );
 }
 
-function BotonApartado({ activo, icono, texto, alElegir }: {
-  activo: boolean; icono: ReactNode; texto: string; alElegir: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={alElegir}
-      aria-pressed={activo}
-      className={cn(
-        'flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-[15px] font-medium transition-colors',
-        activo ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-      )}
-    >
-      {icono}
-      {texto}
-    </button>
-  );
-}
-
 export default function SubirDocumento() {
   const navegar = useNavigate();
   const [params] = useSearchParams();
   const { departamentos } = useSesion();
   const permitidos = departamentos.filter((d) => d.puedeSubir);
 
-  // valores iniciales: lo que viene en la URL (desde Facturas: ?tipo=FAC; desde una carpeta: ?departamento=&carpeta=)
-  const [apartado, setApartado] = useState<Apartado>(() => (params.get('tipo') === 'FAC' ? 'factura' : 'otro'));
-  const [tipoOtro, setTipoOtro] = useState(() => {
-    const t = params.get('tipo');
-    return t && t !== 'FAC' ? t : 'OTR';
-  });
+  // valores iniciales: lo que viene en la URL (desde un módulo: ?tipo=FPR; desde una carpeta: ?departamento=&carpeta=)
+  const [arbol, setArbol] = useState<Arbol | null>(null);
+  const [moduloSel, setModuloSel] = useState(''); // id del módulo, o SUELTOS
+  const [tipo, setTipo] = useState(() => params.get('tipo') ?? ''); // código del submódulo
   const [departamentoId, setDepartamentoId] = useState(
     () => params.get('departamento') ?? (permitidos.length === 1 ? permitidos[0]!.id : ''),
   );
-  const carpetaId = params.get('carpeta') ?? '';
-  const [tipos, setTipos] = useState<TipoDocumento[]>([]);
+  // carpeta: viene en la URL si se sube desde una carpeta; si no, se elige en el formulario
+  const [carpetaId, setCarpetaId] = useState(() => params.get('carpeta') ?? '');
+  const [rutaCarpeta, setRutaCarpeta] = useState(''); // "2026 › Noviembre › Actas" (para el resumen)
 
   const [datos, setDatos] = useState<Datos>(VACIO);
   const [leidos, setLeidos] = useState<Set<Campo>>(new Set());
@@ -112,17 +94,45 @@ export default function SubirDocumento() {
     datosActuales.current = datos;
   }, [datos]);
 
+  // Módulos y submódulos activos; si llegó ?tipo=, se elige su módulo
   useEffect(() => {
-    api<TipoDocumento[]>('/tipos-documento')
-      .then((t) => setTipos(t.filter((x) => x.activo && x.codigo !== 'FAC')))
-      .catch(() => setTipos([]));
+    let vigente = true;
+    pedirArbol()
+      .then((a) => {
+        if (!vigente) return;
+        const activo = arbolActivo(a);
+        setArbol(activo);
+        const t = params.get('tipo');
+        if (t) {
+          const m = activo.modulos.find((x) => x.tipos.some((y) => y.codigo === t));
+          if (m) setModuloSel(String(m.id));
+          else if (activo.sueltos.some((y) => y.codigo === t)) setModuloSel(SUELTOS);
+          else setTipo(''); // el tipo de la URL no existe o está inactivo
+        }
+      })
+      .catch(() => vigente && setArbol({ modulos: [], sueltos: [] }));
+    return () => {
+      vigente = false;
+    };
+    // solo al abrir la página
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const archivo = vista?.archivo ?? null;
   // copia para el visor de PDF (pdf.js puede "consumir" el original) solo cambia si cambia el archivo
   const copiaPdf = useMemo(() => (vista?.tipo === 'application/pdf' ? vista.datos.slice(0) : null), [vista]);
-  const tipo = apartado === 'factura' ? 'FAC' : tipoOtro;
-  const esFactura = apartado === 'factura';
+  // Submódulos del módulo elegido
+  const moduloElegido = arbol?.modulos.find((m) => String(m.id) === moduloSel) ?? null;
+  const submodulos = moduloSel === SUELTOS ? (arbol?.sueltos ?? []) : (moduloElegido?.tipos ?? []);
+  const tipoElegido = submodulos.find((t) => t.codigo === tipo) ?? null;
+  // Es factura si su módulo o su nombre dicen "factura" (para el aviso del formato del SAR)
+  const esFactura = /factura/i.test(moduloElegido?.nombre ?? '') || /factura/i.test(tipoElegido?.nombre ?? '');
+
+  function elegirModulo(valor: string) {
+    setModuloSel(valor);
+    const lista = valor === SUELTOS ? (arbol?.sueltos ?? []) : (arbol?.modulos.find((m) => String(m.id) === valor)?.tipos ?? []);
+    setTipo(lista.length === 1 ? lista[0]!.codigo : ''); // con un solo submódulo, se elige solo
+  }
 
   function campo(nombre: Campo) {
     return {
@@ -216,6 +226,7 @@ export default function SubirDocumento() {
     e.preventDefault();
     setError(null);
     if (!departamentoId) return setError('Elige el departamento.');
+    if (!tipoElegido) return setError('Elige el módulo y el submódulo.');
     if (!archivo) return setError('Adjunta el documento.');
     setConfirmar(true);
   }
@@ -252,17 +263,21 @@ export default function SubirDocumento() {
 
   // avisos para el resumen: lo que conviene revisar antes de guardar
   const nombreDepartamento = permitidos.find((d) => d.id === departamentoId)?.nombre ?? '';
-  const nombreTipo = esFactura ? 'Factura' : (tipos.find((t) => t.codigo === tipoOtro)?.nombre ?? tipoOtro);
+  const nombreTipo = tipoElegido
+    ? `${moduloElegido ? `${moduloElegido.nombre} › ` : ''}${tipoElegido.nombre}`
+    : '';
   const vacios = (Object.keys(VACIO) as Campo[]).filter((c) => !datos[c].trim());
   const avisos: string[] = [];
   if (leidos.size > 0) avisos.push(`${leidos.size} dato(s) los llenó el sistema y no los has corregido: compáralos con la vista previa.`);
+  if (!carpetaId) avisos.push('No elegiste carpeta: quedará suelto en la raíz del departamento.');
   if (vacios.length > 0) avisos.push('Hay datos vacíos: sin ellos será más difícil encontrar el documento.');
   if (esFactura && datos.numeroDocumento && !/^\d{3}-\d{3}-\d{2}-\d{8}$/.test(datos.numeroDocumento.trim())) {
     avisos.push('El número no tiene el formato de factura del SAR (000-000-00-00000000). ¿Es realmente una factura?');
   }
   const RESUMEN: { etiqueta: string; valor: string }[] = [
     { etiqueta: 'Tipo', valor: nombreTipo },
-    { etiqueta: 'Departamento', valor: carpetaId ? `${nombreDepartamento} (en la carpeta elegida)` : nombreDepartamento },
+    { etiqueta: 'Departamento', valor: nombreDepartamento },
+    { etiqueta: 'Carpeta', valor: carpetaId ? rutaCarpeta || 'la carpeta elegida' : '' },
     { etiqueta: 'Archivo', valor: archivo?.name ?? '' },
     { etiqueta: esFactura ? 'Número de factura' : 'Número', valor: datos.numeroDocumento.trim() },
     { etiqueta: 'RTN', valor: datos.rtn.trim() },
@@ -288,26 +303,10 @@ export default function SubirDocumento() {
           <ArrowLeft aria-hidden="true" />
           Volver
         </Button>
-        <h1 className="font-display text-4xl font-bold">{esFactura ? 'Subir factura' : 'Subir otro documento'}</h1>
+        <h1 className="font-display text-4xl font-bold">Subir documento</h1>
         <p className="text-muted-foreground">
-          Adjunta el archivo: el sistema intentará leer el número, el RTN, el nombre y la fecha.
+          Elige el módulo, adjunta el archivo y el sistema intentará leer el número, el RTN, el nombre y la fecha.
         </p>
-      </div>
-
-      {/* ---- Apartado: Factura u Otro documento ---- */}
-      <div className="flex w-full max-w-md gap-1 rounded-xl border bg-white p-1" role="group" aria-label="Qué vas a subir">
-        <BotonApartado
-          activo={esFactura}
-          icono={<Receipt className="size-4" aria-hidden="true" />}
-          texto="Factura"
-          alElegir={() => setApartado('factura')}
-        />
-        <BotonApartado
-          activo={!esFactura}
-          icono={<Files className="size-4" aria-hidden="true" />}
-          texto="Otro documento"
-          alElegir={() => setApartado('otro')}
-        />
       </div>
 
       {error && (
@@ -392,7 +391,15 @@ export default function SubirDocumento() {
             <div className="grid gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="departamento">Departamento</Label>
-                <Select value={departamentoId} onValueChange={setDepartamentoId} disabled={Boolean(carpetaId)}>
+                <Select
+                  value={departamentoId}
+                  onValueChange={(v) => {
+                    setDepartamentoId(v);
+                    // las carpetas son de cada departamento: al cambiarlo, se vuelve a elegir
+                    setCarpetaId('');
+                    setRutaCarpeta('');
+                  }}
+                >
                   <SelectTrigger id="departamento" className="h-11 w-full">
                     <SelectValue placeholder="Elige…" />
                   </SelectTrigger>
@@ -403,16 +410,44 @@ export default function SubirDocumento() {
                   </SelectContent>
                 </Select>
               </div>
-              {!esFactura && (
+              <div className="grid gap-2">
+                <Label htmlFor="carpeta">
+                  Carpeta <span className="font-normal text-muted-foreground">(recomendado)</span>
+                </Label>
+                <SelectorCarpeta
+                  id="carpeta"
+                  departamentoId={departamentoId}
+                  carpetaId={carpetaId}
+                  alCambiar={(id, ruta) => {
+                    setCarpetaId(id);
+                    setRutaCarpeta(ruta);
+                  }}
+                  alConocerRuta={setRutaCarpeta}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="modulo">Módulo</Label>
+                <Select value={moduloSel} onValueChange={elegirModulo} disabled={!arbol}>
+                  <SelectTrigger id="modulo" className="h-11 w-full">
+                    <SelectValue placeholder={arbol ? 'Elige…' : 'Cargando…'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {arbol?.modulos.map((m) => (
+                      <SelectItem key={m.id} value={String(m.id)}>{m.nombre}</SelectItem>
+                    ))}
+                    {arbol && arbol.sueltos.length > 0 && <SelectItem value={SUELTOS}>Otros (sin módulo)</SelectItem>}
+                  </SelectContent>
+                </Select>
+              </div>
+              {moduloSel && submodulos.length > 1 && (
                 <div className="grid gap-2">
-                  <Label htmlFor="tipo">Tipo de documento</Label>
-                  <Select value={tipoOtro} onValueChange={setTipoOtro}>
+                  <Label htmlFor="tipo">Submódulo</Label>
+                  <Select value={tipo} onValueChange={setTipo}>
                     <SelectTrigger id="tipo" className="h-11 w-full">
-                      <SelectValue />
+                      <SelectValue placeholder="Elige…" />
                     </SelectTrigger>
                     <SelectContent>
-                      {tipos.length === 0 && <SelectItem value={tipoOtro}>{tipoOtro}</SelectItem>}
-                      {tipos.map((t) => (
+                      {submodulos.map((t) => (
                         <SelectItem key={t.codigo} value={t.codigo}>{t.nombre}</SelectItem>
                       ))}
                     </SelectContent>
@@ -431,7 +466,7 @@ export default function SubirDocumento() {
                 <Input
                   {...campo('numeroDocumento')}
                   maxLength={50}
-                  placeholder={esFactura ? '000-001-01-00000001' : 'OC-2026-15 · ACT-2026-04'}
+                  placeholder={esFactura ? '000-001-01-00000001' : 'OC-2026-15 · PAG-2026-08'}
                 />
               </CampoForm>
               <CampoForm id="rtn" etiqueta="RTN" leido={leidos.has('rtn')}>
@@ -459,8 +494,8 @@ export default function SubirDocumento() {
             </p>
 
             <div className="flex flex-wrap justify-end gap-3 border-t pt-6">
-              <Button asChild variant="outline" size="lg">
-                <Link to={esFactura ? '/facturas' : '/otros'}>Cancelar</Link>
+              <Button type="button" variant="outline" size="lg" onClick={() => navegar(-1)}>
+                Cancelar
               </Button>
               <Button type="submit" size="lg" disabled={enviando || leyendo || !archivo}>
                 {leyendo ? 'Leyendo…' : esFactura ? 'Guardar factura' : 'Guardar documento'}

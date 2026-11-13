@@ -11,33 +11,68 @@ import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
-  ApiForbiddenResponse,
 } from '@nestjs/swagger';
-import { CrearTipoDocumentoDto } from './dto/crear-tipo-documento.dto';
-import { TiposDocumentoService } from './tipos-documento.service';
-import { ActualizarTipoDocumentoDto } from './dto/actualizar-tipo-documento.dto';
 import { Roles } from '../auth/roles.decorator';
+import { ActualizarTipoDocumentoDto } from './dto/actualizar-tipo-documento.dto';
+import { CrearTipoDocumentoDto } from './dto/crear-tipo-documento.dto';
+import { ActualizarModuloDto, CrearModuloDto } from './dto/modulo.dto';
+import { TiposDocumentoService } from './tipos-documento.service';
 
 @ApiTags('Tipos de documento')
 @Controller('tipos-documento')
 export class TiposDocumentoController {
   constructor(private readonly servicio: TiposDocumentoService) {}
 
+  // las rutas fijas (modulos) van ANTES de las que llevan :id
+
   @Get()
-  @ApiOperation({ summary: 'Listar todos los tipos de documento' })
-  @ApiOkResponse({ description: 'Lista ordenada por codigo' })
+  @ApiOperation({ summary: 'Listar todos los tipos de documento (submódulos)' })
+  @ApiOkResponse({ description: 'Lista ordenada por código; cada uno con su moduloId' })
   listar() {
     return this.servicio.listar();
   }
 
-  @Get(':id/')
-  @ApiOperation({ summary: 'Obtener un tipo de documento ' })
+  // ---------- Modulos ----------
+
+  @Get('modulos')
+  @ApiOperation({ summary: 'Módulos con sus submódulos (para el menú)' })
+  @ApiOkResponse({ description: '{ modulos: [{ id, nombre, orden, activo, tipos: [...] }], sueltos: [...] }' })
+  arbol() {
+    return this.servicio.arbol();
+  }
+
+  @Post('modulos')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Crear un módulo' })
+  @ApiCreatedResponse({ description: 'Creado' })
+  @ApiForbiddenResponse({ description: 'Solo administradores' })
+  @ApiConflictResponse({ description: 'Ya existe un módulo con ese nombre' })
+  crearModulo(@Body() dto: CrearModuloDto) {
+    return this.servicio.crearModulo(dto);
+  }
+
+  @Patch('modulos/:id')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Renombrar, reordenar o activar/desactivar un módulo' })
+  @ApiOkResponse({ description: 'Actualizado' })
+  @ApiForbiddenResponse({ description: 'Solo administradores' })
+  @ApiNotFoundResponse({ description: 'No existe' })
+  @ApiConflictResponse({ description: 'Ya existe un módulo con ese nombre' })
+  actualizarModulo(@Param('id', ParseIntPipe) id: number, @Body() dto: ActualizarModuloDto) {
+    return this.servicio.actualizarModulo(id, dto);
+  }
+
+  // ---------- Tipos de documento ----------
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Obtener un tipo de documento' })
   @ApiOkResponse({ description: 'El tipo de documento' })
-  @ApiBadRequestResponse({ description: 'El id no es un numero' })
+  @ApiBadRequestResponse({ description: 'El id no es un número' })
   @ApiNotFoundResponse({ description: 'No existe' })
   obtener(@Param('id', ParseIntPipe) id: number) {
     return this.servicio.obtener(id);
@@ -45,25 +80,22 @@ export class TiposDocumentoController {
 
   @Post()
   @Roles('ADMIN')
-  @ApiForbiddenResponse({ description: 'Solo administradores' })
-  @ApiOperation({ summary: 'Crear un tipo de documento' })
+  @ApiOperation({ summary: 'Crear un tipo de documento (submódulo)' })
   @ApiCreatedResponse({ description: 'Creado' })
-  @ApiConflictResponse({ description: 'Ya existe ese codigo ' })
+  @ApiForbiddenResponse({ description: 'Solo administradores' })
+  @ApiConflictResponse({ description: 'Ya existe ese código' })
   crear(@Body() datos: CrearTipoDocumentoDto) {
     return this.servicio.crear(datos);
   }
 
   @Patch(':id')
   @Roles('ADMIN')
-  @ApiForbiddenResponse({ description: 'Solo administradores' })
-  @ApiOperation({ summary: 'Cambiar nombre o activar/desactivar' })
+  @ApiOperation({ summary: 'Cambiar nombre, módulo, o activar/desactivar', description: 'El código no se cambia.' })
   @ApiOkResponse({ description: 'Actualizado' })
-  @ApiBadRequestResponse({ description: 'Datos invalidos o cuerpo vacio' })
+  @ApiBadRequestResponse({ description: 'Datos inválidos o cuerpo vacío' })
+  @ApiForbiddenResponse({ description: 'Solo administradores' })
   @ApiNotFoundResponse({ description: 'No existe' })
-  actualizar(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() datos: ActualizarTipoDocumentoDto,
-  ) {
+  actualizar(@Param('id', ParseIntPipe) id: number, @Body() datos: ActualizarTipoDocumentoDto) {
     return this.servicio.actualizar(id, datos);
   }
 }

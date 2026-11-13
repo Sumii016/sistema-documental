@@ -98,7 +98,9 @@ export type Accion =
   | 'DOCUMENTO_DESCARGADO'
   | 'DOCUMENTO_ACTUALIZADO'
   | 'DOCUMENTO_ELIMINADO'
-  | 'DOCUMENTO_RESTAURADO';
+  | 'DOCUMENTO_RESTAURADO'
+  | 'CONTRASENA_CAMBIADA'
+  | 'DOCUMENTO_MOVIDO';
 
 // un registro de GET /auditoria
 export interface RegistroAuditoria {

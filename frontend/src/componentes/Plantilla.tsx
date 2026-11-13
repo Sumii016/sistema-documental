@@ -1,17 +1,27 @@
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { Building2, ChevronsUpDown, FileText, Folder, History, LogOut, Search, Trash2, Upload, Users, Files, type LucideIcon } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
+import {
+  Blocks, Building2, ChevronRight, LayoutDashboard, ChevronsUpDown, Folder, History, LogOut, Search,
+  Trash2, Upload, UserRound, Users, type LucideIcon,
+} from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
-  SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
-  SidebarProvider, SidebarTrigger,
+  SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem,
+  SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarProvider, SidebarRail, SidebarTrigger, useSidebar,
 } from '@/components/ui/sidebar';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import {
+  alCambiarModulos, arbolActivo, iconoDeModulo, pedirArbol, rutaModulo, rutaSuelto,
+  type Arbol, type ModuloArbol,
+} from '@/lib/modulos';
 import { useSesion } from '@/sesion';
-import { NOMBRE_ROL } from '@/tipos';
+import { NOMBRE_ROL, type MiDepartamento } from '@/tipos';
 import logo from '@/assets/logo-didemo.png';
 
 interface Opcion {
@@ -19,6 +29,11 @@ interface Opcion {
   texto: string;
   icono: LucideIcon;
   visible?: boolean; // si no se indica, lo ven todos
+}
+
+interface Miga {
+  texto: string;
+  ruta?: string; // la última no lleva enlace (es donde estás)
 }
 
 function iniciales(nombre: string): string {
@@ -30,23 +45,86 @@ function iniciales(nombre: string): string {
     .join('');
 }
 
+// shadcn guarda en una cookie si el menú quedó abierto o cerrado; aquí la leemos al entrar.
+// Solo guarda "true/false": no es un dato sensible.
+function menuAbiertoGuardado(): boolean {
+  try {
+    return !document.cookie.split('; ').includes('sidebar_state=false');
+  } catch {
+    return true;
+  }
+}
+
+// ---- Ruta de dónde estás ("migas de pan") ----
+const NOMBRES: Record<string, string> = {
+  '/': 'Inicio',
+  '/facturas': 'Facturas',
+  '/otros': 'Otros documentos',
+  '/buscar': 'Buscar documentos',
+  '/subir': 'Subir documento',
+  '/usuarios': 'Usuarios',
+  '/actividad': 'Actividad',
+  '/admin/departamentos': 'Departamentos',
+  '/admin/papelera': 'Papelera',
+  '/admin/modulos': 'Módulos',
+  '/perfil': 'Mi perfil',
+};
+
+function migasDe(ruta: string, sub: string, departamentos: MiDepartamento[], arbol: Arbol): Miga[] {
+  // Módulo (y submódulo, si hay ?sub=)
+  const grupo = /^\/modulo\/(\d+)/.exec(ruta);
+  if (grupo) {
+    const modulo = arbol.modulos.find((m) => String(m.id) === grupo[1]);
+    const nombre = modulo?.nombre ?? 'Módulo';
+    const tipo = modulo?.tipos.find((t) => t.codigo === sub);
+    return tipo
+      ? [{ texto: 'Módulos' }, { texto: nombre, ruta: rutaModulo(modulo!.id) }, { texto: tipo.nombre }]
+      : [{ texto: 'Módulos' }, { texto: nombre }];
+  }
+  // Tipo suelto (sin módulo)
+  const suelto = /^\/modulos\/([^/]+)/.exec(ruta);
+  if (suelto) {
+    const codigo = decodeURIComponent(suelto[1]!);
+    return [{ texto: 'Módulos' }, { texto: arbol.sueltos.find((t) => t.codigo === codigo)?.nombre ?? codigo }];
+  }
+  const depto = /^\/departamentos\/([^/]+)(\/equipo)?/.exec(ruta);
+  if (depto) {
+    const nombre = departamentos.find((d) => String(d.id) === depto[1])?.nombre ?? 'Departamento';
+    return depto[2]
+      ? [{ texto: 'Departamentos' }, { texto: nombre, ruta: `/departamentos/${depto[1]}` }, { texto: 'Equipo' }]
+      : [{ texto: 'Departamentos' }, { texto: nombre }];
+  }
+  if (ruta.startsWith('/documentos/')) return [{ texto: 'Documentos' }, { texto: 'Detalle' }];
+  if (ruta.startsWith('/admin/') || ruta === '/usuarios' || ruta === '/actividad') {
+    return [{ texto: 'Administración' }, { texto: NOMBRES[ruta] ?? '' }];
+  }
+  return [{ texto: NOMBRES[ruta] ?? '' }];
+}
+
+// ---- Piezas (fuera del componente principal: no se recrean en cada render) ----
+
 function GrupoMenu({ titulo, opciones, actual }: { titulo: string; opciones: Opcion[]; actual: string }) {
   if (opciones.length === 0) return null;
   return (
     <SidebarGroup>
-      <SidebarGroupLabel>{titulo}</SidebarGroupLabel>
+      {/* Títulos de grupo pequeños y en mayúsculas, como el bloque Sidebar 01 */}
+      <SidebarGroupLabel className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8a8782]">
+        {titulo}
+      </SidebarGroupLabel>
       <SidebarGroupContent>
-        <SidebarMenu className="gap-1">
+        <SidebarMenu className="gap-0.5">
           {opciones.map(({ ruta, texto, icono: Icono }) => (
             <SidebarMenuItem key={ruta}>
               <SidebarMenuButton
                 asChild
-                size="lg"
-                isActive={actual === ruta || actual.startsWith(`${ruta}/`)}
-                className="text-[15px] data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:hover:bg-primary data-[active=true]:hover:text-primary-foreground"
+                tooltip={texto} // se ve al pasar el mouse cuando el menú está colapsado
+                // "/" (Inicio) solo se marca en "/" exacto; los demás también en sus subpáginas
+                isActive={actual === ruta || (ruta !== '/' && actual.startsWith(`${ruta}/`))}
+                // Activo: fondo rosado suave y texto rojo, con una rayita roja a la izquierda
+                className={CLASE_BOTON}
               >
                 <NavLink to={ruta} end>
-                  <Icono aria-hidden="true" />
+                  <Icono aria-hidden="true" className="size-4" />
                   <span>{texto}</span>
                 </NavLink>
               </SidebarMenuButton>
@@ -55,22 +133,262 @@ function GrupoMenu({ titulo, opciones, actual }: { titulo: string; opciones: Opc
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
-  ); 
+  );
 }
+
+const CLASE_BOTON =
+  'relative h-9 text-sm text-[#3d3b38] hover:bg-black/[0.04] data-[active=true]:bg-[#fbeaeb] data-[active=true]:font-semibold data-[active=true]:text-[#a3111c] data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-[3px] data-[active=true]:before:rounded-full data-[active=true]:before:bg-[#a3111c] group-data-[collapsible=icon]:before:hidden';
+
+/**
+ * Un módulo del menú. Con un solo submódulo: enlace directo.
+ * Con varios: el nombre lleva a la página del módulo y la flecha despliega sus submódulos.
+ */
+function ModuloMenu({ m, actual, sub }: { m: ModuloArbol; actual: string; sub: string }) {
+  const ruta = rutaModulo(m.id);
+  const enEste = actual === ruta;
+  const [abierto, setAbierto] = useState(enEste); // abierto si estás dentro de ese módulo
+  const Icono = iconoDeModulo(m.nombre);
+
+  // Si entras al módulo desde otro lado (Inicio, Subir…), se despliega solo
+  const [antes, setAntes] = useState(enEste);
+  if (enEste !== antes) {
+    setAntes(enEste);
+    if (enEste) setAbierto(true);
+  }
+
+  const varios = m.tipos.length > 0; // siempre se ven sus submódulos, aunque sea uno
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild tooltip={m.nombre} isActive={enEste && (!varios || !sub)} className={CLASE_BOTON}>
+        <Link to={ruta}>
+          <Icono aria-hidden="true" className="size-4" />
+          <span>{m.nombre}</span>
+        </Link>
+      </SidebarMenuButton>
+      {varios && (
+        <>
+          <SidebarMenuAction
+            onClick={() => setAbierto((a) => !a)}
+            aria-label={abierto ? `Ocultar submódulos de ${m.nombre}` : `Mostrar submódulos de ${m.nombre}`}
+            aria-expanded={abierto}
+            className="text-muted-foreground"
+          >
+            <ChevronRight className={`transition-transform ${abierto ? 'rotate-90' : ''}`} aria-hidden="true" />
+          </SidebarMenuAction>
+          {abierto && (
+            <SidebarMenuSub>
+              {m.tipos.map((t) => (
+                <SidebarMenuSubItem key={t.codigo}>
+                  <SidebarMenuSubButton
+                    asChild
+                    isActive={enEste && sub === t.codigo}
+                    className="data-[active=true]:bg-[#fbeaeb] data-[active=true]:font-semibold data-[active=true]:text-[#a3111c]"
+                  >
+                    <Link to={rutaModulo(m.id, t.codigo)}>{t.nombre}</Link>
+                  </SidebarMenuSubButton>
+                </SidebarMenuSubItem>
+              ))}
+            </SidebarMenuSub>
+          )}
+        </>
+      )}
+    </SidebarMenuItem>
+  );
+}
+
+function GrupoModulos({ arbol, actual, sub }: { arbol: Arbol; actual: string; sub: string }) {
+  if (arbol.modulos.length === 0 && arbol.sueltos.length === 0) return null;
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8a8782]">
+        Módulos
+      </SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu className="gap-0.5">
+          {arbol.modulos.map((m) => <ModuloMenu key={m.id} m={m} actual={actual} sub={sub} />)}
+          {/* Tipos sin módulo (Contrato, Otro) */}
+          {arbol.sueltos.map((t) => {
+            const ruta = rutaSuelto(t.codigo);
+            const Icono = iconoDeModulo(t.nombre);
+            return (
+              <SidebarMenuItem key={t.codigo}>
+                <SidebarMenuButton asChild tooltip={t.nombre} isActive={actual === ruta} className={CLASE_BOTON}>
+                  <Link to={ruta}>
+                    <Icono aria-hidden="true" className="size-4" />
+                    <span>{t.nombre}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            );
+          })}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+function Logo() {
+  return (
+    <>
+      {/* Menú abierto: logo completo */}
+      <img
+        src={logo}
+        alt="DIDEMO · Distribuidora de Motores S.A. — Honda"
+        className="h-12 w-full object-contain object-left group-data-[collapsible=icon]:hidden"
+      />
+      {/* Menú colapsado: solo una "D" */}
+      <div
+        aria-hidden="true"
+        className="mx-auto hidden size-8 place-items-center rounded-md bg-primary font-display text-lg font-bold italic text-primary-foreground group-data-[collapsible=icon]:grid"
+      >
+        D
+      </div>
+    </>
+  );
+}
+
+function MenuUsuario({ salir }: { salir: () => void }) {
+  const { usuario } = useSesion();
+  const { isMobile } = useSidebar();
+  if (!usuario) return null;
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton
+              size="lg"
+              tooltip={usuario.nombre}
+              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+            >
+              <Avatar className="size-8 rounded-lg">
+                <AvatarFallback className="rounded-lg bg-primary text-xs font-semibold text-primary-foreground">
+                  {iniciales(usuario.nombre)}
+                </AvatarFallback>
+              </Avatar>
+              <span className="grid flex-1 text-left leading-tight">
+                <span className="truncate text-sm font-semibold">{usuario.nombre}</span>
+                <span className="truncate text-xs text-muted-foreground">{NOMBRE_ROL[usuario.rol]}</span>
+              </span>
+              <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" aria-hidden="true" />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side={isMobile ? 'bottom' : 'right'} align="end" sideOffset={8} className="w-60">
+            <DropdownMenuLabel className="font-normal">
+              <div className="text-sm font-semibold">{usuario.nombre}</div>
+              <div className="truncate text-xs text-muted-foreground">{usuario.correo}</div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link to="/perfil">
+                <UserRound aria-hidden="true" />
+                Mi perfil
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={salir}>
+              <LogOut aria-hidden="true" />
+              Cerrar sesión
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
+}
+
+function Migas({ migas }: { migas: Miga[] }) {
+  return (
+    <nav aria-label="Ruta" className="min-w-0">
+      <ol className="flex items-center gap-1.5 text-sm">
+        {migas.map((m, i) => {
+          const ultima = i === migas.length - 1;
+          return (
+            <li
+              key={`${m.texto}-${i}`}
+              // En celular solo se ve la última, para que quepa
+              className={`flex min-w-0 items-center gap-1.5 ${ultima ? '' : 'hidden md:flex'}`}
+            >
+              {ultima ? (
+                <span aria-current="page" className="truncate font-semibold text-foreground">
+                  {m.texto}
+                </span>
+              ) : m.ruta ? (
+                <Link to={m.ruta} className="truncate text-muted-foreground hover:text-foreground">
+                  {m.texto}
+                </Link>
+              ) : (
+                <span className="truncate text-muted-foreground">{m.texto}</span>
+              )}
+              {!ultima && <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+function BusquedaRapida() {
+  const navegar = useNavigate();
+  const [texto, setTexto] = useState('');
+
+  function buscar(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const q = texto.trim();
+    navegar(q ? `/buscar?q=${encodeURIComponent(q)}` : '/buscar');
+    setTexto('');
+  }
+
+  return (
+    <form role="search" onSubmit={buscar} className="relative w-full max-w-xs">
+      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+      <Input
+        type="search"
+        aria-label="Buscar documentos por número, RTN o nombre"
+        placeholder="Buscar número, RTN o nombre…"
+        maxLength={100}
+        className="h-9 bg-white pl-9"
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
+      />
+    </form>
+  );
+}
+
+// ---- Plantilla ----
 
 export default function Plantilla() {
   const { usuario, departamentos, cerrar } = useSesion();
   const { pathname } = useLocation();
   const navegar = useNavigate();
+  const [abiertoAlEntrar] = useState(menuAbiertoGuardado);
+  const [params] = useSearchParams();
+  const sub = params.get('sub') ?? '';
+  const [arbol, setArbol] = useState<Arbol>({ modulos: [], sueltos: [] });
+  const [versionModulos, setVersionModulos] = useState(0);
+
+  // Módulos y submódulos activos. Se recargan cuando el ADMIN los cambia.
+  useEffect(() => alCambiarModulos(() => setVersionModulos((v) => v + 1)), []);
+  useEffect(() => {
+    let vigente = true;
+    pedirArbol()
+      .then((a) => vigente && setArbol(arbolActivo(a)))
+      .catch(() => vigente && setArbol({ modulos: [], sueltos: [] })); // sin módulos, el menú sigue funcionando
+    return () => {
+      vigente = false;
+    };
+  }, [versionModulos]);
+
   if (!usuario) return null;
 
   // el menu solo muestra lo que la persona puede usar (el backend igual lo protege)
   const esAdmin = usuario.rol === 'ADMIN';
   const puedeVer = (o: Opcion) => o.visible !== false;
 
-  const MODULOS: Opcion[] = [
-    { ruta: '/facturas', texto: 'Facturas', icono: FileText },
-    { ruta: '/otros', texto: 'Otros documentos', icono: Files },
+  // Herramientas generales
+  const PRINCIPAL: Opcion[] = [
+    { ruta: '/', texto: 'Inicio', icono: LayoutDashboard },
     { ruta: '/buscar', texto: 'Buscar documentos', icono: Search },
     {
       ruta: '/subir',
@@ -89,79 +407,57 @@ export default function Plantilla() {
 
   const ADMINISTRACION: Opcion[] = [
     { ruta: '/admin/departamentos', texto: 'Departamentos', icono: Building2, visible: esAdmin },
+    { ruta: '/admin/modulos', texto: 'Módulos', icono: Blocks, visible: esAdmin },
     { ruta: '/usuarios', texto: 'Usuarios', icono: Users, visible: esAdmin },
     { ruta: '/admin/papelera', texto: 'Papelera', icono: Trash2, visible: esAdmin },
     { ruta: '/actividad', texto: 'Actividad', icono: History, visible: esAdmin },
   ];
- 
+
   async function salir() {
     await cerrar();
     navegar('/login', { replace: true });
   }
- 
+
   return (
-    <SidebarProvider>
-      <Sidebar>
-        <SidebarHeader className="px-5 py-6">
-          <img src={logo} alt="DIDEMO · Distribuidora de Motores S.A. — Honda" className="h-12 w-full object-contain object-left" />
+    // Los tooltips del menú (nombre al pasar el mouse) necesitan este "proveedor" alrededor
+    <TooltipProvider delayDuration={0}>
+    <SidebarProvider defaultOpen={abiertoAlEntrar}>
+      {/* collapsible="icon": al cerrarlo queda una franja con solo los íconos */}
+      <Sidebar collapsible="icon" className="[&_[data-sidebar=sidebar]]:bg-[#fafaf9]">
+        <SidebarHeader className="px-4 py-5 group-data-[collapsible=icon]:px-2">
+          <Logo />
         </SidebarHeader>
- 
-        <SidebarContent className="px-2">
-          <GrupoMenu titulo="Módulos" opciones={MODULOS.filter(puedeVer)} actual={pathname} />
+
+        <SidebarContent className="px-2 group-data-[collapsible=icon]:px-0">
+          <GrupoMenu titulo="Menú principal" opciones={PRINCIPAL.filter(puedeVer)} actual={pathname} />
+          <GrupoModulos arbol={arbol} actual={pathname} sub={sub} />
           <GrupoMenu titulo="Departamentos" opciones={DEPARTAMENTOS} actual={pathname} />
           <GrupoMenu titulo="Administración" opciones={ADMINISTRACION.filter(puedeVer)} actual={pathname} />
         </SidebarContent>
- 
-        <SidebarFooter className="p-4">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton size="lg" onClick={salir} className="text-[15px] text-muted-foreground">
-                <LogOut aria-hidden="true" />
-                <span>Cerrar sesión</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
+
+        <SidebarFooter className="border-t border-sidebar-border p-3">
+          <MenuUsuario salir={salir} />
         </SidebarFooter>
+
+        {/* Franja en el borde del menú: clic para abrir/cerrar */}
+        <SidebarRail />
       </Sidebar>
- 
+
       <SidebarInset className="bg-[#f4f3f1]">
         <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-white/85 px-4 backdrop-blur sm:px-6">
-          <SidebarTrigger aria-label="Mostrar u ocultar el menú" />
-          <div className="flex-1" />
- 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-muted">
-                <Avatar className="size-9">
-                  <AvatarFallback className="bg-primary text-sm font-semibold text-primary-foreground">
-                    {iniciales(usuario.nombre)}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="hidden flex-col leading-tight sm:flex">
-                  <span className="text-sm font-semibold">{usuario.nombre}</span>
-                  <span className="text-xs text-muted-foreground">{NOMBRE_ROL[usuario.rol]}</span>
-                </span>
-                <ChevronsUpDown className="size-4 text-muted-foreground" aria-hidden="true" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuLabel className="font-normal">
-                <div className="text-sm font-semibold">{usuario.nombre}</div>
-                <div className="truncate text-xs text-muted-foreground">{usuario.correo}</div>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={salir}>
-                <LogOut aria-hidden="true" />
-                Cerrar sesión
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <SidebarTrigger aria-label="Mostrar u ocultar el menú" className="-ml-1" />
+          <div aria-hidden="true" className="h-5 w-px bg-border" />
+          <Migas migas={migasDe(pathname, sub, departamentos, arbol)} />
+          <div className="ml-auto hidden w-full max-w-xs sm:block">
+            <BusquedaRapida />
+          </div>
         </header>
- 
+
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-8">
           <Outlet />
         </main>
       </SidebarInset>
     </SidebarProvider>
+    </TooltipProvider>
   );
 }

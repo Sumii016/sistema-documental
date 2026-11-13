@@ -1,20 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight, Download, Eye, MoreHorizontal, Plus, Search, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { Plus, Search, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import EstadoLectura from '@/componentes/EstadoLectura';
-import { api, apiArchivo, ErrorApi, guardarArchivo } from '@/api';
+import {
+  AccionesDocumento, FilasCargando, FilaVacia, MosaicoArchivo, Paginacion, Tercero,
+} from '@/componentes/TablaDocumentos';
+import { api, ErrorApi } from '@/api';
 import { FECHA_INICIO, hoy } from '@/lib/documentos';
 import { fecha } from '@/lib/formato';
 import { useSesion } from '@/sesion';
@@ -28,7 +26,7 @@ type Borrador = Record<Filtro, string>;
 const VACIO: Borrador = { q: '', departamentoId: '', desde: '', hasta: '' };
 const TODOS = 'todos'; // valor del selector cuando no se filtra por departamento
 const POR_PAGINA = 20;
-const COLUMNAS = 7;
+const COLUMNAS = 5;
 
 interface Estado {
   consulta: string;
@@ -37,7 +35,7 @@ interface Estado {
 }
 
 export default function Facturas() {
-  const { departamentos, permisosEn } = useSesion();
+  const { departamentos } = useSesion();
   const [params, setParams] = useSearchParams();
 
   // lo que se esta escribiendo en los filtros (aun sin buscar)
@@ -51,6 +49,7 @@ export default function Facturas() {
   const consulta = params.toString();
   const cargando = estado?.consulta !== consulta;
   const puedeSubir = departamentos.some((d) => d.puedeSubir);
+  const hayFiltros = FILTROS.some((f) => params.get(f));
 
   // cada vez que cambia la URL, se pide la lista al backend
   useEffect(() => {
@@ -99,18 +98,7 @@ export default function Facturas() {
     setParams(q);
   }
 
-  async function descargar(d: Documento) {
-    try {
-      const archivo = await apiArchivo(`/documentos/${d.id}/descarga`);
-      guardarArchivo(archivo, d.nombreOriginal);
-    } catch {
-      toast.error('No se pudo descargar el documento.');
-    }
-  }
-
   const pagina = estado?.datos ?? null;
-  const desde = pagina && pagina.total > 0 ? (pagina.pagina - 1) * pagina.porPagina + 1 : 0;
-  const hasta = pagina ? desde + pagina.datos.length - 1 : 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -207,107 +195,91 @@ export default function Facturas() {
         </Alert>
       )}
 
-      {/* ---- Tabla ---- */}
+      {/* ---- Tabla (estilo del bloque Table 01) ---- */}
       <Card className="gap-0 overflow-hidden py-0">
+        <CardHeader className="gap-1 px-5 pb-4 pt-5">
+          <CardTitle className="text-base">Lista de facturas</CardTitle>
+          <CardDescription>
+            {hayFiltros ? 'Resultados con los filtros aplicados.' : 'Las más recientes primero.'}
+          </CardDescription>
+        </CardHeader>
+
         <Table>
-          <TableHeader className="bg-muted/60">
-            <TableRow>
-              <TableHead className="px-4">Número</TableHead>
-              <TableHead>Cliente / proveedor</TableHead>
-              <TableHead>RTN</TableHead>
-              <TableHead>Fecha</TableHead>
-              <TableHead>Departamento</TableHead>
-              <TableHead>Lectura</TableHead>
-              <TableHead className="w-12"><span className="sr-only">Acciones</span></TableHead>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="px-5 text-xs font-semibold text-foreground">Factura</TableHead>
+              <TableHead className="text-xs font-semibold text-foreground">Cliente / proveedor</TableHead>
+              <TableHead className="hidden text-xs font-semibold text-foreground md:table-cell">Departamento</TableHead>
+              <TableHead className="hidden text-xs font-semibold text-foreground sm:table-cell">Lectura</TableHead>
+              <TableHead className="w-14 pr-5 text-right text-xs font-semibold text-foreground">
+                <span className="sr-only sm:not-sr-only">Acción</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
 
           <TableBody>
-            {cargando &&
-              Array.from({ length: 5 }, (_, i) => (
-                <TableRow key={`carga-${i}`}>
-                  <TableCell colSpan={COLUMNAS} className="px-4">
-                    <Skeleton className="h-6 w-full" />
-                  </TableCell>
-                </TableRow>
-              ))}
+            {cargando && <FilasCargando columnas={COLUMNAS} />}
 
             {!cargando && pagina?.datos.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={COLUMNAS} className="py-12 text-center text-muted-foreground">
-                  No hay facturas con esos filtros.
-                </TableCell>
-              </TableRow>
+              <FilaVacia
+                columnas={COLUMNAS}
+                titulo={hayFiltros ? 'No hay facturas con esos filtros' : 'Todavía no hay facturas'}
+                detalle={
+                  hayFiltros
+                    ? 'Prueba con otro número, RTN o un rango de fechas más amplio.'
+                    : 'Cuando se suba una factura en alguno de tus departamentos, aparecerá aquí.'
+                }
+                accion={
+                  hayFiltros ? (
+                    <Button variant="outline" size="sm" onClick={limpiar}>
+                      <X aria-hidden="true" />
+                      Quitar filtros
+                    </Button>
+                  ) : puedeSubir ? (
+                    <Button asChild size="sm">
+                      <Link to="/subir?tipo=FAC">
+                        <Plus aria-hidden="true" />
+                        Subir factura
+                      </Link>
+                    </Button>
+                  ) : null
+                }
+              />
             )}
 
             {!cargando &&
               pagina?.datos.map((d) => (
                 <TableRow key={d.id}>
-                  <TableCell className="px-4 font-semibold tabular-nums">
-                    <Link to={`/documentos/${d.id}`} className="hover:underline">
-                      {d.numeroDocumento ?? <span className="font-normal text-muted-foreground">Sin número</span>}
+                  {/* Factura: cuadrito del formato, número y fecha debajo */}
+                  <TableCell className="px-5 py-3">
+                    <Link to={`/documentos/${d.id}`} className="group flex items-center gap-3">
+                      <MosaicoArchivo mime={d.mimeType} />
+                      <span className="min-w-0">
+                        <span className="block font-semibold tabular-nums text-foreground group-hover:underline">
+                          {d.numeroDocumento ?? <span className="font-normal text-muted-foreground">Sin número</span>}
+                        </span>
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {d.fechaDocumento ? fecha(d.fechaDocumento) : 'Sin fecha'}
+                        </span>
+                      </span>
                     </Link>
                   </TableCell>
-                  <TableCell>{d.nombre ?? '—'}</TableCell>
-                  <TableCell className="tabular-nums text-muted-foreground">{d.rtn ?? '—'}</TableCell>
-                  <TableCell className="tabular-nums">{d.fechaDocumento ? fecha(d.fechaDocumento) : '—'}</TableCell>
-                  <TableCell className="text-muted-foreground">{d.departamento}</TableCell>
-                  <TableCell><EstadoLectura estado={d.estadoLectura} /></TableCell>
-                  <TableCell className="pr-4 text-right">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" aria-label={`Acciones de ${d.numeroDocumento ?? d.nombreOriginal}`}>
-                          <MoreHorizontal aria-hidden="true" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem asChild>
-                          <Link to={`/documentos/${d.id}`}>
-                            <Eye aria-hidden="true" />
-                            Ver documento
-                          </Link>
-                        </DropdownMenuItem>
-                        {permisosEn(d.departamentoId)?.puedeDescargar && (
-                          <DropdownMenuItem onSelect={() => descargar(d)}>
-                            <Download aria-hidden="true" />
-                            Descargar
-                          </DropdownMenuItem>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                  <TableCell>
+                    <Tercero nombre={d.nombre} rtn={d.rtn} />
+                  </TableCell>
+                  <TableCell className="hidden text-muted-foreground md:table-cell">{d.departamento}</TableCell>
+                  <TableCell className="hidden sm:table-cell">
+                    <EstadoLectura estado={d.estadoLectura} />
+                  </TableCell>
+                  <TableCell className="pr-5 text-right">
+                    <AccionesDocumento d={d} />
                   </TableCell>
                 </TableRow>
               ))}
           </TableBody>
         </Table>
 
-        {/* ---- Paginación ---- */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm text-muted-foreground">
-          <span>{pagina ? `Mostrando ${desde}–${hasta} de ${pagina.total} facturas` : ' '}</span>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!pagina || pagina.pagina <= 1 || cargando}
-              onClick={() => pagina && irAPagina(pagina.pagina - 1)}
-            >
-              <ChevronLeft aria-hidden="true" />
-              Anterior
-            </Button>
-            <span className="px-2 tabular-nums">
-              {pagina && pagina.totalPaginas > 0 ? `Página ${pagina.pagina} de ${pagina.totalPaginas}` : ''}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!pagina || pagina.pagina >= pagina.totalPaginas || cargando}
-              onClick={() => pagina && irAPagina(pagina.pagina + 1)}
-            >
-              Siguiente
-              <ChevronRight aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
+        <Paginacion pagina={pagina} cargando={cargando} nombre="facturas" alCambiar={irAPagina} />
       </Card>
 
       <p className="text-xs text-muted-foreground">Cada vista y descarga queda registrada en el historial de actividad.</p>

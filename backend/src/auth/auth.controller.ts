@@ -8,6 +8,7 @@ import {
   Res,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
@@ -23,6 +24,7 @@ import {
   type ContextoPeticion,
 } from '../auditoria/contexto-peticion.decorator';
 import { AuthService } from './auth.service';
+import { CambiarContrasenaDto } from './dto/cambiar-contrasena.dto';
 import { LoginDto } from './dto/login.dto';
 import { Publica } from './publica.decorator';
 import { NOMBRE_COOKIE } from './sesion-usuario';
@@ -108,5 +110,34 @@ export class AuthController {
   @ApiUnauthorizedResponse({ description: 'No ha iniciado sesión' })
   yo(@UsuarioActual() usuario: UsuarioSesion): UsuarioSesion {
     return usuario;
+  }
+
+  @Post('contrasena')
+  @HttpCode(204)
+  // 5 intentos cada 15 minutos: no se puede adivinar la actual a prueba y error
+  @Throttle({ default: { limit: 5, ttl: 15 * 60_000 } })
+  @ApiOperation({
+    summary: 'Cambiar mi contraseña',
+    description:
+      'Pide la contraseña actual. Cierra todas mis otras sesiones; esta sigue abierta con una sesión nueva. Máximo 5 intentos cada 15 minutos.',
+  })
+  @ApiNoContentResponse({ description: 'Contraseña cambiada' })
+  @ApiBadRequestResponse({ description: 'La actual no es correcta, o la nueva no cumple las reglas' })
+  @ApiTooManyRequestsResponse({ description: 'Demasiados intentos' })
+  async cambiarContrasena(
+    @Body() dto: CambiarContrasenaDto,
+    @UsuarioActual() usuario: UsuarioSesion,
+    @Req() req: Request,
+    @Contexto() ctx: ContextoPeticion,
+  ): Promise<void> {
+    await this.auth.cambiarContrasena(usuario.id, dto.actual, dto.nueva);
+    // cambiarContrasena cerro TODAS las sesiones, tambien esta
+    // se abre una nueva (con otro id) para que quien hizo el cambio siga dentro
+    await regenerar(req);
+    req.session.usuario = usuario;
+    await this.auditoria.registrar(ctx, {
+      accion: 'CONTRASENA_CAMBIADA',
+      usuario: usuario.correo, // nunca la contrasena
+    });
   }
 }

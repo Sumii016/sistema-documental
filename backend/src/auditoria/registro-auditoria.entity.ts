@@ -29,6 +29,8 @@ export const ACCIONES = [
   'CARPETA_RENOMBRADA',
   'CARPETA_ELIMINADA',
   'CARPETA_RESTAURADA',
+  'CONTRASENA_CAMBIADA',
+  'DOCUMENTO_MOVIDO',
 ] as const;
 export type Accion = (typeof ACCIONES)[number];
 

@@ -1,15 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
+import { Loader2, Search, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { FilaDocumento } from '@/componentes/TablaDocumentos';
+import { Table, TableBody } from '@/components/ui/table';
+import {
+  columnasDocumentos, EncabezadoDocumentos, FilaDocumento, FilasCargando, FilaVacia, Paginacion,
+} from '@/componentes/TablaDocumentos';
 import { api, ErrorApi } from '@/api';
 import { FECHA_INICIO, hoy } from '@/lib/documentos';
 import { useSesion } from '@/sesion';
@@ -22,7 +23,8 @@ type Borrador = Record<Filtro, string>;
 const VACIO: Borrador = { q: '', departamentoId: '', formato: '', tipo: '', desde: '', hasta: '' };
 const TODOS = 'todos';
 const POR_PAGINA = 20;
-const COLUMNAS = 7;
+const COLUMNAS = columnasDocumentos(true);
+const ESPERA_MS = 350; // espera después de la última tecla antes de buscar
 
 const FORMATOS = [
   { valor: 'pdf', texto: 'PDF' },
@@ -36,7 +38,7 @@ interface Estado {
   error: string | null;
 }
 
-/** selector con la opcion "Todos" (Radix no acepta un valor vacio) */
+/** Selector con la opción "Todos" (Radix no acepta un valor vacío) */
 function Opciones({ id, valor, alCambiar, todos, opciones }: {
   id: string;
   valor: string;
@@ -59,6 +61,25 @@ function Opciones({ id, valor, alCambiar, todos, opciones }: {
   );
 }
 
+/**
+ * Los filtros como texto de URL. El texto de búsqueda solo cuenta si ya sirve:
+ * 2+ letras, o 3+ dígitos (con 1-2 dígitos saldría casi todo).
+ */
+function aConsulta(b: Borrador): string {
+  const q = new URLSearchParams();
+  for (const f of FILTROS) {
+    const valor = b[f].trim();
+    if (!valor) continue;
+    if (f === 'q') {
+      const digitos = valor.replace(/[\s-]/g, '');
+      const soloDigitos = /^\d+$/.test(digitos);
+      if (soloDigitos ? digitos.length < 3 : valor.length < 2) continue;
+    }
+    q.set(f, valor);
+  }
+  return q.toString();
+}
+
 export default function Buscar() {
   const { departamentos } = useSesion();
   const [params, setParams] = useSearchParams();
@@ -69,9 +90,11 @@ export default function Buscar() {
   });
   const [estado, setEstado] = useState<Estado | null>(null);
   const [tipos, setTipos] = useState<TipoDocumento[]>([]);
+  const [version, setVersion] = useState(0); // sube al mover un documento: se vuelve a pedir la página
 
   const consulta = params.toString();
-  const cargando = estado?.consulta !== consulta;
+  const clave = `${consulta}#${version}`;
+  const cargando = estado?.consulta !== clave;
 
   useEffect(() => {
     api<TipoDocumento[]>('/tipos-documento')
@@ -79,6 +102,19 @@ export default function Buscar() {
       .catch(() => setTipos([]));
   }, []);
 
+  // ---- Búsqueda mientras escribes ----
+  // Al cambiar cualquier filtro, espera un momento y actualiza la URL (eso dispara la búsqueda).
+  // replace: true -> no llena el historial del navegador con cada letra.
+  const deseada = aConsulta(borrador);
+  useEffect(() => {
+    const sinPagina = new URLSearchParams(consulta);
+    sinPagina.delete('pagina');
+    if (deseada === sinPagina.toString()) return; // ya está aplicada
+    const t = setTimeout(() => setParams(new URLSearchParams(deseada), { replace: true }), ESPERA_MS);
+    return () => clearTimeout(t);
+  }, [deseada, consulta, setParams]);
+
+  // ---- Pedir resultados cuando cambia la URL ----
   useEffect(() => {
     let vigente = true;
     const q = new URLSearchParams(consulta);
@@ -86,26 +122,22 @@ export default function Buscar() {
     if (!q.get('pagina')) q.set('pagina', '1');
 
     api<Pagina<Documento>>(`/documentos/buscar?${q}`)
-      .then((datos) => vigente && setEstado({ consulta, datos, error: null }))
+      .then((datos) => vigente && setEstado({ consulta: clave, datos, error: null }))
       .catch((e: unknown) => {
         const mensaje = e instanceof ErrorApi ? e.message : 'No se pudo buscar.';
-        if (vigente) setEstado({ consulta, datos: null, error: mensaje });
+        if (vigente) setEstado({ consulta: clave, datos: null, error: mensaje });
       });
     return () => {
       vigente = false;
     };
-  }, [consulta]);
+  }, [clave, consulta]);
 
   const cambiar = (f: Filtro, valor: string) => setBorrador((b) => ({ ...b, [f]: valor }));
 
+  // Enter o el botón: busca ya, sin esperar
   function buscar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const q = new URLSearchParams();
-    for (const f of FILTROS) {
-      const valor = borrador[f].trim();
-      if (valor) q.set(f, valor);
-    }
-    setParams(q);
+    setParams(new URLSearchParams(deseada));
   }
 
   function limpiar() {
@@ -120,8 +152,8 @@ export default function Buscar() {
   }
 
   const pagina = estado?.datos ?? null;
-  const desde = pagina && pagina.total > 0 ? (pagina.pagina - 1) * pagina.porPagina + 1 : 0;
-  const hasta = pagina ? desde + pagina.datos.length - 1 : 0;
+  const hayFiltros = consulta.replace(/(^|&)pagina=\d+/, '') !== '';
+  const escribiendo = deseada !== new URLSearchParams([...params].filter(([k]) => k !== 'pagina')).toString();
 
   return (
     <div className="flex flex-col gap-6">
@@ -135,7 +167,33 @@ export default function Buscar() {
           <form onSubmit={buscar} className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="grid gap-2 sm:col-span-2">
               <Label htmlFor="b-q">Número, RTN, nombre o nombre del archivo</Label>
-              <Input id="b-q" value={borrador.q} onChange={(e) => cambiar('q', e.target.value)} minLength={2} maxLength={100} />
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="b-q"
+                  type="search"
+                  autoComplete="off"
+                  placeholder="Ej.: 4521 · 0801… · Taller…"
+                  className="pl-9 pr-9"
+                  value={borrador.q}
+                  onChange={(e) => cambiar('q', e.target.value)}
+                  maxLength={100}
+                  aria-describedby="b-q-ayuda"
+                />
+                {(escribiendo || cargando) && (
+                  <Loader2
+                    className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
+                    aria-label="Buscando"
+                  />
+                )}
+              </div>
+              <p id="b-q-ayuda" className="text-xs text-muted-foreground">
+                Los resultados aparecen mientras escribes. Con los <strong>últimos 3 o 4 dígitos</strong> del número o
+                del RTN es suficiente.
+              </p>
             </div>
             <div className="grid gap-2">
               <Label htmlFor="b-departamento">Departamento</Label>
@@ -189,52 +247,50 @@ export default function Buscar() {
       )}
 
       <Card className="gap-0 overflow-hidden py-0">
+        <CardHeader className="gap-1 px-5 pb-4 pt-5">
+          <CardTitle className="text-base">Resultados</CardTitle>
+          <CardDescription aria-live="polite">
+            {cargando
+              ? 'Buscando…'
+              : pagina
+                ? `${pagina.total} documento${pagina.total === 1 ? '' : 's'}${hayFiltros ? ' con estos filtros' : ' en total'}`
+                : ' '}
+          </CardDescription>
+        </CardHeader>
+
         <Table>
-          <TableHeader className="bg-muted/60">
-            <TableRow>
-              <TableHead className="px-4">Archivo</TableHead>
-              <TableHead>Número</TableHead>
-              <TableHead>Cliente / proveedor</TableHead>
-              <TableHead>Fecha</TableHead>
-              <TableHead>Ubicación</TableHead>
-              <TableHead>Lectura</TableHead>
-              <TableHead className="w-12"><span className="sr-only">Acciones</span></TableHead>
-            </TableRow>
-          </TableHeader>
+          <EncabezadoDocumentos mostrarUbicacion />
           <TableBody>
-            {cargando &&
-              Array.from({ length: 5 }, (_, i) => (
-                <TableRow key={`carga-${i}`}>
-                  <TableCell colSpan={COLUMNAS} className="px-4"><Skeleton className="h-6 w-full" /></TableCell>
-                </TableRow>
-              ))}
+            {cargando && <FilasCargando columnas={COLUMNAS} />}
             {!cargando && pagina?.datos.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={COLUMNAS} className="py-12 text-center text-muted-foreground">
-                  No hay documentos con esos filtros.
-                </TableCell>
-              </TableRow>
+              <FilaVacia
+                columnas={COLUMNAS}
+                titulo="No hay documentos con esos filtros"
+                detalle="Prueba con menos dígitos, otro nombre o un rango de fechas más amplio."
+                accion={
+                  hayFiltros ? (
+                    <Button variant="outline" size="sm" onClick={limpiar}>
+                      <X aria-hidden="true" />
+                      Quitar filtros
+                    </Button>
+                  ) : null
+                }
+              />
             )}
-            {!cargando && pagina?.datos.map((d) => <FilaDocumento key={d.id} d={d} mostrarUbicacion />)}
+            {!cargando &&
+              pagina?.datos.map((d) => (
+                // al moverlo, se vuelve a pedir la misma página (cambia la ubicación)
+                <FilaDocumento
+                  key={d.id}
+                  d={d}
+                  mostrarUbicacion
+                  alCambiar={() => setVersion((v) => v + 1)}
+                />
+              ))}
           </TableBody>
         </Table>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm text-muted-foreground">
-          <span>{pagina ? `Mostrando ${desde}–${hasta} de ${pagina.total} documentos` : ' '}</span>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={!pagina || pagina.pagina <= 1 || cargando} onClick={() => pagina && irAPagina(pagina.pagina - 1)}>
-              <ChevronLeft aria-hidden="true" />
-              Anterior
-            </Button>
-            <span className="px-2 tabular-nums">
-              {pagina && pagina.totalPaginas > 0 ? `Página ${pagina.pagina} de ${pagina.totalPaginas}` : ''}
-            </span>
-            <Button variant="outline" size="sm" disabled={!pagina || pagina.pagina >= pagina.totalPaginas || cargando} onClick={() => pagina && irAPagina(pagina.pagina + 1)}>
-              Siguiente
-              <ChevronRight aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
+        <Paginacion pagina={pagina} cargando={cargando} nombre="documentos" alCambiar={irAPagina} />
       </Card>
     </div>
   );

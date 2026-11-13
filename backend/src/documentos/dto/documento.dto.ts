@@ -1,9 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { type Formato, NOMBRES_FORMATO } from '../tipos-archivo';
 
-// '' campo vacio del formulario = no enviado
+// '' (campo vacio del formulario) = no enviado
 const limpiar = ({ value }: { value: unknown }) => {
   if (typeof value !== 'string') return value;
   const l = value.trim();
@@ -121,10 +121,17 @@ export class BuscarDocumentosDto extends Paginacion {
   @Matches(/^[A-Z0-9_-]{2,20}$/)
   tipo?: string;
 
-  @ApiPropertyOptional({ example: 'FAC', description: 'Excluir un tipo (Otros documentos excluye FAC)' })
+  @ApiPropertyOptional({ example: 'FAC', description: 'Todos MENOS este tipo' })
   @IsOptional()
   @Matches(/^[A-Z0-9_-]{2,20}$/)
   excluirTipo?: string;
+
+  @ApiPropertyOptional({ example: 1, description: 'Id del módulo: todos sus submódulos (tipos)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  modulo?: number;
 
   @ApiPropertyOptional({ example: '2026-01-01', description: 'Fecha de subida, desde 2026-01-01' })
   @IsOptional()
@@ -142,4 +149,16 @@ export class PapeleraDocumentosDto {
   @IsOptional()
   @IsUUID()
   departamentoId?: string;
+}
+
+export class MoverDocumentoDto {
+  @ApiProperty({
+    format: 'uuid',
+    nullable: true,
+    description: 'Carpeta destino, del MISMO departamento. null = la raíz del departamento.',
+  })
+  // hay que mandarlo siempre: un cuerpo vacio NO mueve a la raiz por accidente
+  @ValidateIf((o: MoverDocumentoDto) => o.carpetaId !== null)
+  @IsUUID()
+  carpetaId!: string | null;
 }

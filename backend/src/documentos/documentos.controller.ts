@@ -49,6 +49,7 @@ import {
   PapeleraDocumentosDto,
   SubirDocumentoConArchivoDto,
   SubirDocumentoDto,
+  MoverDocumentoDto,
 } from './dto/documento.dto';
 import { detectarTipoDocumento, disposicion, MIME_XLS, MIME_XLSX } from './tipos-archivo';
 
@@ -154,6 +155,13 @@ export class DocumentosController {
     return this.servicio.buscar(filtros, usuario);
   }
 
+  @Get('resumen')
+  @ApiOperation({ summary: 'Resumen para la página de Inicio (solo mis departamentos)' })
+  @ApiOkResponse({ description: 'Conteos, documentos por día, por tipo y los 5 más recientes' })
+  resumen(@UsuarioActual() usuario: UsuarioSesion) {
+    return this.servicio.resumen(usuario);
+  }
+
   @Get('papelera')
   @Roles('ADMIN')
   @ApiOperation({ summary: 'Documentos borrados uno por uno (los de una carpeta borrada vuelven con ella)' })
@@ -235,6 +243,31 @@ export class DocumentosController {
     });
     return documento;
   }
+
+  @Patch(':id/carpeta')
+  @ApiOperation({
+    summary: 'Mover a otra carpeta del mismo departamento',
+    description: 'carpetaId: null = la raíz. Requiere permiso de subir. No cambia de departamento.',
+  })
+  @ApiOkResponse({ description: 'El documento, ya en su nueva carpeta' })
+  @ApiBadRequestResponse({ description: 'Ya está en esa carpeta' })
+  @ApiForbiddenResponse({ description: 'Su jefe no le permite subir' })
+  async mover(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MoverDocumentoDto,
+    @UsuarioActual() usuario: UsuarioSesion,
+    @Contexto() ctx: ContextoPeticion,
+  ) {
+    const r = await this.servicio.mover(id, dto.carpetaId, usuario);
+    await this.auditoria.registrar(ctx, {
+      accion: 'DOCUMENTO_MOVIDO',
+      entidad: 'documento',
+      entidadId: id,
+      detalle: { nombre: r.documento.nombreOriginal, de: r.de, a: r.a },
+    });
+    return r.documento;
+  }
+
 
   @Delete(':id')
   @ApiOperation({ summary: 'Mandar un documento a la papelera', description: 'Solo el jefe o ADMIN.' })

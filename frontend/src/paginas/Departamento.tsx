@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ChevronRight, Folder, FolderPlus, MoreHorizontal, Pencil, Trash2, Upload, Users } from 'lucide-react';
+import { ChevronRight, Folder, FolderPlus, MoreVertical, Pencil, Trash2, Upload, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
@@ -18,8 +18,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { FilaDocumento } from '@/componentes/TablaDocumentos';
+import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table';
+import {
+  columnasDocumentos, EncabezadoDocumentos, FilaDocumento, FilasCargando, FilaVacia,
+} from '@/componentes/TablaDocumentos';
 import { api, ErrorApi } from '@/api';
 import { useSesion } from '@/sesion';
 import type { Documento, Pagina } from '@/tipos';
@@ -47,7 +49,8 @@ interface Estado {
 type DialogoNombre = { modo: 'crear' } | { modo: 'renombrar'; carpeta: Tramo };
 type DialogoEliminar = { tipo: 'carpeta'; id: string; nombre: string } | { tipo: 'documento'; id: string; nombre: string };
  
-const COLUMNAS = 6;
+// Mismas columnas que FilaDocumento (sin Ubicación: ya estás dentro de la carpeta)
+const COLUMNAS = columnasDocumentos(false);
  
 export default function Departamento() {
   const { id: departamentoId = '' } = useParams();
@@ -217,48 +220,58 @@ export default function Departamento() {
  
       {/* ---- contenido ---- */}
       <Card className="gap-0 overflow-hidden py-0">
+        <CardHeader className="gap-1 px-5 pb-4 pt-5">
+          <CardTitle className="text-base">Contenido</CardTitle>
+          <CardDescription>
+            {contenido
+              ? `${contenido.carpetas.length} carpeta${contenido.carpetas.length === 1 ? '' : 's'} · ${
+                  estado?.documentos.length ?? 0
+                } documento${estado?.documentos.length === 1 ? '' : 's'}`
+              : 'Cargando…'}
+          </CardDescription>
+        </CardHeader>
         <Table>
-          <TableHeader className="bg-muted/60">
-            <TableRow>
-              <TableHead className="px-4">Nombre</TableHead>
-              <TableHead>Número</TableHead>
-              <TableHead>Cliente / proveedor</TableHead>
-              <TableHead>Fecha</TableHead>
-              <TableHead>Lectura</TableHead>
-              <TableHead className="w-12"><span className="sr-only">Acciones</span></TableHead>
-            </TableRow>
-          </TableHeader>
+          <EncabezadoDocumentos />
           <TableBody>
-            {cargando &&
-              Array.from({ length: 4 }, (_, i) => (
-                <TableRow key={`carga-${i}`}>
-                  <TableCell colSpan={COLUMNAS} className="px-4"><Skeleton className="h-6 w-full" /></TableCell>
-                </TableRow>
-              ))}
- 
+            {cargando && <FilasCargando columnas={COLUMNAS} filas={4} />}
+
             {vacio && (
-              <TableRow>
-                <TableCell colSpan={COLUMNAS} className="py-12 text-center text-muted-foreground">
-                  Esta carpeta está vacía.
-                </TableCell>
-              </TableRow>
+              <FilaVacia
+                columnas={COLUMNAS}
+                titulo="Esta carpeta está vacía"
+                detalle={
+                  permisos?.puedeSubir || permisos?.puedeCrearCarpetas
+                    ? 'Sube un documento o crea una carpeta con los botones de arriba.'
+                    : undefined
+                }
+              />
             )}
- 
+
             {/* carpetas primero */}
-            {contenido?.carpetas.map((c) => (
+            {!cargando && contenido?.carpetas.map((c) => (
               <TableRow key={c.id}>
-                <TableCell colSpan={COLUMNAS - 1} className="px-4">
-                  <button type="button" onClick={() => abrir(c.id)} className="flex items-center gap-2 font-medium hover:underline">
-                    <Folder className="size-5 fill-amber-200 text-amber-600" aria-hidden="true" />
-                    {c.nombre}
+                <TableCell colSpan={COLUMNAS - 1} className="px-5 py-3">
+                  <button type="button" onClick={() => abrir(c.id)} className="group flex items-center gap-3 text-left">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-600">
+                      <Folder className="size-[18px] fill-amber-200" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold group-hover:underline">{c.nombre}</span>
+                      <span className="text-xs text-muted-foreground">Carpeta</span>
+                    </span>
                   </button>
                 </TableCell>
-                <TableCell className="pr-4 text-right">
+                <TableCell className="pr-5 text-right">
                   {permisos?.esJefe && (
                     <DropdownMenu modal={false}>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" aria-label={`Acciones de la carpeta ${c.nombre}`}>
-                          <MoreHorizontal aria-hidden="true" />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-muted-foreground"
+                          aria-label={`Acciones de la carpeta ${c.nombre}`}
+                        >
+                          <MoreVertical aria-hidden="true" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
@@ -287,6 +300,7 @@ export default function Departamento() {
                   key={d.id}
                   d={d}
                   alEliminar={(doc) => setEliminar({ tipo: 'documento', id: doc.id, nombre: doc.nombreOriginal })}
+                  alCambiar={recargar}
                 />
               ))}
           </TableBody>

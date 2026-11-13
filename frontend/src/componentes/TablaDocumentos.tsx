@@ -1,35 +1,211 @@
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Download, Eye, FileImage, FileSpreadsheet, FileText, MoreHorizontal, Trash2 } from 'lucide-react';
+import {
+  ChevronLeft, ChevronRight, Download, Eye, FileImage, FileSpreadsheet, FileText, FolderInput, MoreVertical, Trash2,
+  type LucideIcon,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { TableCell, TableRow } from '@/components/ui/table';
+import { Skeleton } from '@/components/ui/skeleton';
+import { TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import EstadoLectura from '@/componentes/EstadoLectura';
-import { apiArchivo, guardarArchivo } from '@/api';
+import ExploradorCarpetas from '@/componentes/ExploradorCarpetas';
+import { api, apiArchivo, ErrorApi, guardarArchivo } from '@/api';
 import { esExcel } from '@/lib/documentos';
 import { fecha } from '@/lib/formato';
 import { useSesion } from '@/sesion';
-import type { Documento } from '@/tipos';
+import type { Documento, Pagina } from '@/tipos';
 
+// ============================================================
+// Piezas compartidas por las tablas de documentos
+// (Facturas, Otros documentos, Buscar y Departamento)
+// ============================================================
+
+/** Ícono del formato, solo (se usa en otras pantallas, como el detalle). */
 export function IconoArchivo({ mime }: { mime: string }) {
   if (esExcel(mime)) return <FileSpreadsheet className="size-5 shrink-0 text-emerald-700" aria-hidden="true" />;
   if (mime.startsWith('image/')) return <FileImage className="size-5 shrink-0 text-sky-700" aria-hidden="true" />;
   return <FileText className="size-5 shrink-0 text-primary" aria-hidden="true" />;
 }
 
-/**
- * una fila de documento, los botones dependen de MIS permisos en SU departamento
- * (solo se esconden: el backend vuelve a revisar todo)
- */
-export function FilaDocumento({ d, mostrarUbicacion, alEliminar }: {
+/** Ícono del formato dentro de un cuadrito de color (estilo del bloque Table 01). */
+export function MosaicoArchivo({ mime }: { mime: string }) {
+  let Icono: LucideIcon = FileText;
+  let color = 'bg-[#fbeaeb] text-[#a3111c]'; // PDF: rojo DIDEMO
+  if (esExcel(mime)) {
+    Icono = FileSpreadsheet;
+    color = 'bg-emerald-50 text-emerald-700';
+  } else if (mime.startsWith('image/')) {
+    Icono = FileImage;
+    color = 'bg-sky-50 text-sky-700';
+  }
+  return (
+    <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${color}`}>
+      <Icono className="size-[18px]" aria-hidden="true" />
+    </span>
+  );
+}
+
+// Colores suaves para el círculo con iniciales. El mismo nombre siempre da el mismo color.
+const COLORES = [
+  'bg-amber-100 text-amber-800',
+  'bg-sky-100 text-sky-800',
+  'bg-emerald-100 text-emerald-800',
+  'bg-violet-100 text-violet-800',
+  'bg-rose-100 text-rose-800',
+  'bg-teal-100 text-teal-800',
+];
+
+function iniciales(nombre: string): string {
+  return nombre
+    .replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ ]/g, ' ')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join('');
+}
+
+function colorDe(nombre: string): string {
+  let suma = 0;
+  for (const c of nombre) suma = (suma + c.charCodeAt(0)) % 997;
+  return COLORES[suma % COLORES.length]!;
+}
+
+/** Cliente o proveedor: círculo con iniciales, nombre y RTN debajo (como "Manager" del bloque). */
+export function Tercero({ nombre, rtn }: { nombre?: string | null; rtn?: string | null }) {
+  if (!nombre && !rtn) return <span className="text-muted-foreground">—</span>;
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <span
+        aria-hidden="true"
+        className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold ${colorDe(nombre ?? rtn ?? '')}`}
+      >
+        {iniciales(nombre ?? '') || '#'}
+      </span>
+      <div className="min-w-0">
+        <div className="truncate font-medium text-foreground">{nombre ?? 'Sin nombre'}</div>
+        {rtn && <div className="text-xs tabular-nums text-muted-foreground">RTN {rtn}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Filas grises mientras carga. */
+export function FilasCargando({ columnas, filas = 5 }: { columnas: number; filas?: number }) {
+  return (
+    <>
+      {Array.from({ length: filas }, (_, i) => (
+        <TableRow key={`carga-${i}`} className="hover:bg-transparent">
+          <TableCell colSpan={columnas} className="px-5 py-3">
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-9 rounded-lg" />
+              <div className="flex flex-1 flex-col gap-1.5">
+                <Skeleton className="h-3.5 w-1/3" />
+                <Skeleton className="h-3 w-1/5" />
+              </div>
+            </div>
+          </TableCell>
+        </TableRow>
+      ))}
+    </>
+  );
+}
+
+/** Mensaje cuando no hay resultados, con ícono y una acción opcional. */
+export function FilaVacia({ columnas, titulo, detalle, accion }: {
+  columnas: number;
+  titulo: string;
+  detalle?: string;
+  accion?: ReactNode;
+}) {
+  return (
+    <TableRow className="hover:bg-transparent">
+      <TableCell colSpan={columnas} className="py-14">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+            <FileText className="size-5" aria-hidden="true" />
+          </span>
+          <p className="font-semibold text-foreground">{titulo}</p>
+          {detalle && <p className="max-w-sm text-sm text-muted-foreground">{detalle}</p>}
+          {accion && <div className="mt-2">{accion}</div>}
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** Pie de la tabla: "Mostrando 1–20 de 57" y botones Anterior / Siguiente. */
+export function Paginacion<T>({ pagina, cargando, nombre, alCambiar }: {
+  pagina: Pagina<T> | null;
+  cargando: boolean;
+  nombre: string; // "facturas", "documentos"…
+  alCambiar: (n: number) => void;
+}) {
+  const desde = pagina && pagina.total > 0 ? (pagina.pagina - 1) * pagina.porPagina + 1 : 0;
+  const hasta = pagina ? desde + pagina.datos.length - 1 : 0;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3 text-sm text-muted-foreground">
+      <span>{pagina && pagina.total > 0 ? `Mostrando ${desde}–${hasta} de ${pagina.total} ${nombre}` : ' '}</span>
+      <div className="flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!pagina || pagina.pagina <= 1 || cargando}
+          onClick={() => pagina && alCambiar(pagina.pagina - 1)}
+        >
+          <ChevronLeft aria-hidden="true" />
+          <span className="hidden sm:inline">Anterior</span>
+        </Button>
+        <span className="px-1 tabular-nums">
+          {pagina && pagina.totalPaginas > 0 ? `${pagina.pagina} / ${pagina.totalPaginas}` : ''}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!pagina || pagina.pagina >= pagina.totalPaginas || cargando}
+          onClick={() => pagina && alCambiar(pagina.pagina + 1)}
+        >
+          <span className="hidden sm:inline">Siguiente</span>
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Menú ⋮ de acciones de un documento. Los botones dependen de MIS permisos en SU departamento. */
+export function AccionesDocumento({ d, alEliminar, alCambiar }: {
   d: Documento;
-  mostrarUbicacion?: boolean;
   alEliminar?: (d: Documento) => void;
+  /** se llama después de mover el documento (para recargar la lista) */
+  alCambiar?: () => void;
 }) {
   const { permisosEn } = useSesion();
   const permisos = permisosEn(d.departamentoId);
+  const puedeMover = Boolean(permisos?.esJefe || permisos?.puedeSubir);
+  const [moviendo, setMoviendo] = useState(false); // diálogo abierto
+  const [guardando, setGuardando] = useState(false);
+
+  async function mover(carpetaId: string, ruta: string) {
+    setGuardando(true);
+    try {
+      await api(`/documentos/${d.id}/carpeta`, {
+        method: 'PATCH',
+        body: JSON.stringify({ carpetaId: carpetaId || null }), // null = raíz
+      });
+      toast.success(`Movido a ${ruta || 'la raíz del departamento'}.`);
+      setMoviendo(false);
+      alCambiar?.();
+    } catch (err) {
+      toast.error(err instanceof ErrorApi ? err.message : 'No se pudo mover el documento.');
+    } finally {
+      setGuardando(false);
+    }
+  }
 
   async function descargar() {
     try {
@@ -40,59 +216,139 @@ export function FilaDocumento({ d, mostrarUbicacion, alEliminar }: {
   }
 
   return (
+    <>
+    {/* modal={false}: asi el menu no bloquea los dialogos que se abren despues */}
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 text-muted-foreground"
+          aria-label={`Acciones de ${d.numeroDocumento ?? d.nombreOriginal}`}
+        >
+          <MoreVertical aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem asChild>
+          <Link to={`/documentos/${d.id}`}>
+            <Eye aria-hidden="true" />
+            Ver documento
+          </Link>
+        </DropdownMenuItem>
+        {permisos?.puedeDescargar && (
+          <DropdownMenuItem onSelect={descargar}>
+            <Download aria-hidden="true" />
+            Descargar
+          </DropdownMenuItem>
+        )}
+        {puedeMover && (
+          <DropdownMenuItem onSelect={() => setMoviendo(true)}>
+            <FolderInput aria-hidden="true" />
+            Mover a carpeta…
+          </DropdownMenuItem>
+        )}
+        {permisos?.esJefe && alEliminar && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => alEliminar(d)}>
+              <Trash2 aria-hidden="true" />
+              Mandar a la papelera
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+
+    {puedeMover && (
+      <ExploradorCarpetas
+        abierto={moviendo}
+        alCerrar={() => setMoviendo(false)}
+        departamentoId={d.departamentoId}
+        inicio={d.carpetaId ?? ''}
+        deshabilitar={d.carpetaId ?? ''}
+        ocupado={guardando}
+        titulo="Mover a carpeta"
+        descripcion={`"${d.numeroDocumento ?? d.nombreOriginal}" · solo dentro de ${d.departamento}.`}
+        alElegir={(id, ruta) => void mover(id, ruta)}
+      />
+    )}
+    </>
+  );
+}
+
+/** Cuántas columnas tiene la tabla (para colSpan de "cargando" y "vacío"). */
+export const columnasDocumentos = (mostrarUbicacion?: boolean) => (mostrarUbicacion ? 6 : 5);
+
+const ENCABEZADO = 'text-xs font-semibold text-foreground';
+
+/**
+ * Encabezado de la tabla de documentos. Va SIEMPRE junto con FilaDocumento:
+ * las columnas que se ocultan en pantallas chicas son las mismas en los dos.
+ */
+export function EncabezadoDocumentos({ mostrarUbicacion }: { mostrarUbicacion?: boolean }) {
+  return (
+    <TableHeader>
+      <TableRow className="hover:bg-transparent">
+        <TableHead className={`px-5 ${ENCABEZADO}`}>Documento</TableHead>
+        <TableHead className={ENCABEZADO}>Persona o empresa</TableHead>
+        <TableHead className={`hidden md:table-cell ${ENCABEZADO}`}>Fecha</TableHead>
+        {mostrarUbicacion && <TableHead className={`hidden lg:table-cell ${ENCABEZADO}`}>Ubicación</TableHead>}
+        <TableHead className={`hidden sm:table-cell ${ENCABEZADO}`}>Lectura</TableHead>
+        <TableHead className={`w-14 pr-5 text-right ${ENCABEZADO}`}>
+          <span className="sr-only">Acciones</span>
+        </TableHead>
+      </TableRow>
+    </TableHeader>
+  );
+}
+
+/**
+ * Una fila de documento (Buscar, Departamento…). Más compacta: el número va en la
+ * misma celda que el archivo, así la tabla cabe sin barra horizontal y se ve el menú ⋮.
+ * Columnas: Documento | Persona o empresa | Fecha | (Ubicación) | Lectura | ⋮
+ */
+export function FilaDocumento({ d, mostrarUbicacion, alEliminar, alCambiar }: {
+  d: Documento;
+  mostrarUbicacion?: boolean;
+  alEliminar?: (d: Documento) => void;
+  alCambiar?: () => void; // después de mover
+}) {
+  return (
     <TableRow>
-      <TableCell className="px-4">
-        <Link to={`/documentos/${d.id}`} className="flex min-w-0 items-center gap-2 hover:underline">
-          <IconoArchivo mime={d.mimeType} />
-          <span className="truncate font-medium">{d.nombreOriginal}</span>
+      {/* Documento: número en negrita (o el nombre del archivo si no tiene), y debajo archivo · tipo */}
+      <TableCell className="max-w-[320px] px-5 py-3">
+        <Link to={`/documentos/${d.id}`} className="group flex min-w-0 items-center gap-3">
+          <MosaicoArchivo mime={d.mimeType} />
+          <span className="min-w-0">
+            <span className="block truncate font-semibold tabular-nums text-foreground group-hover:underline">
+              {d.numeroDocumento ?? d.nombreOriginal}
+            </span>
+            <span className="block truncate text-xs text-muted-foreground" title={d.nombreOriginal}>
+              {d.numeroDocumento ? `${d.nombreOriginal} · ${d.tipo}` : d.tipo}
+            </span>
+          </span>
         </Link>
-        <span className="pl-7 text-xs text-muted-foreground">{d.tipo}</span>
       </TableCell>
-      <TableCell className="tabular-nums">{d.numeroDocumento ?? '—'}</TableCell>
-      <TableCell>
-        {d.nombre ?? '—'}
-        {d.rtn && <div className="text-xs tabular-nums text-muted-foreground">RTN {d.rtn}</div>}
+      <TableCell className="max-w-[280px]">
+        <Tercero nombre={d.nombre} rtn={d.rtn} />
       </TableCell>
-      <TableCell className="tabular-nums">{d.fechaDocumento ? fecha(d.fechaDocumento) : '—'}</TableCell>
+      <TableCell className="hidden whitespace-nowrap tabular-nums text-muted-foreground md:table-cell">
+        {d.fechaDocumento ? fecha(d.fechaDocumento) : '—'}
+      </TableCell>
       {mostrarUbicacion && (
-        <TableCell className="text-muted-foreground">
-          {d.departamento}
-          {d.carpeta && ` › ${d.carpeta}`}
+        <TableCell className="hidden max-w-[220px] text-muted-foreground lg:table-cell">
+          <span className="block truncate" title={`${d.departamento}${d.carpeta ? ` › ${d.carpeta}` : ''}`}>
+            {d.departamento}
+            {d.carpeta && ` › ${d.carpeta}`}
+          </span>
         </TableCell>
       )}
-      <TableCell><EstadoLectura estado={d.estadoLectura} /></TableCell>
-      <TableCell className="pr-4 text-right">
-        {/* modal={false}: asi el menu no bloquea el dialogo de eliminar que se abre despues */}
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label={`Acciones de ${d.nombreOriginal}`}>
-              <MoreHorizontal aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem asChild>
-              <Link to={`/documentos/${d.id}`}>
-                <Eye aria-hidden="true" />
-                Ver
-              </Link>
-            </DropdownMenuItem>
-            {permisos?.puedeDescargar && (
-              <DropdownMenuItem onSelect={descargar}>
-                <Download aria-hidden="true" />
-                Descargar
-              </DropdownMenuItem>
-            )}
-            {permisos?.esJefe && alEliminar && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onSelect={() => alEliminar(d)}>
-                  <Trash2 aria-hidden="true" />
-                  Mandar a la papelera
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+      <TableCell className="hidden whitespace-nowrap sm:table-cell">
+        <EstadoLectura estado={d.estadoLectura} />
+      </TableCell>
+      <TableCell className="pr-5 text-right">
+        <AccionesDocumento d={d} alEliminar={alEliminar} alCambiar={alCambiar} />
       </TableCell>
     </TableRow>
   );

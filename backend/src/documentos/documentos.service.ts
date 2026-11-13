@@ -23,9 +23,24 @@ import {
 } from './dto/documento.dto';
 import { FORMATOS, MIME_XLS, MIME_XLSX, detectarTipoDocumento } from './tipos-archivo';
 
-// el sistema empezo en 2026: no se buscan fechas anteriores (ni futuras)
+// El sistema empezó en 2026: no se buscan fechas anteriores (ni futuras)
 export const FECHA_INICIO = '2026-01-01';
 const hoyHonduras = () => new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+// Zona horaria de la empresa: "este mes" y "por día" se cuentan con la hora de Honduras
+const ZONA = 'America/Tegucigalpa';
+// Primer instante del mes actual en Honduras (SQL)
+const INICIO_MES = `(date_trunc('month', now() AT TIME ZONE '${ZONA}') AT TIME ZONE '${ZONA}')`;
+
+/** Las últimas `n` fechas (aaaa-mm-dd) hasta hoy, en hora de Honduras */
+function ultimosDias(n: number): string[] {
+  const hoy = new Date(`${hoyHonduras()}T00:00:00Z`);
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(hoy);
+    d.setUTCDate(hoy.getUTCDate() - (n - 1 - i));
+    return d.toISOString().slice(0, 10);
+  });
+}
 
 export interface DocumentoVista {
   id: string;
@@ -68,7 +83,7 @@ export class DocumentosService {
     dto: SubirDocumentoDto,
     usuario: UsuarioSesion,
   ): Promise<DocumentoVista> {
-    // 1. permiso primero: quien no puede subir no debe averiguar nada mas
+    // 1. Permiso primero: quien no puede subir no debe averiguar nada más
     await this.acceso.exigir(usuario, dto.departamentoId, 'subir');
     const departamento = await this.dataSource
       .getRepository(Departamento)
@@ -76,14 +91,14 @@ export class DocumentosService {
     if (!departamento) throw new NotFoundException('No encontrado');
     if (dto.carpetaId) await this.carpetaActivaDe(dto.carpetaId, dto.departamentoId);
 
-    // 2. el archivo, por su CONTENIDO
+    // 2. El archivo, por su CONTENIDO
     if (!archivo || archivo.size === 0) throw new BadRequestException('Falta el archivo');
     const tipo = detectarTipoDocumento(archivo.buffer);
     if (!tipo) {
       throw new BadRequestException('Solo se aceptan PDF, PNG, JPEG o Excel (.xlsx, .xls) sin macros');
     }
 
-    // 3. duplicado dentro del mismo departamento (no se revela si esta en otro)
+    // 3. Duplicado dentro del mismo departamento (no se revela si está en otro)
     const sha256 = createHash('sha256').update(archivo.buffer).digest('hex');
     if (await this.documentos.existsBy({ sha256, departamentoId: dto.departamentoId, eliminadoEn: IsNull() })) {
       throw new ConflictException('Este archivo ya está en el departamento');
@@ -91,10 +106,12 @@ export class DocumentosService {
 
     const tipoDoc = await this.tipoPorCodigo(dto.tipo ?? 'OTR');
 
-    // 4. guardar: fila + archivo, todo o nada
+    // 4. Guardar: fila + archivo, todo o nada
     const id = randomUUID();
     const hoy = new Date();
-    const clave = `DOC/${hoy.getFullYear()}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${id}.${tipo.ext}`;
+    // Separado por departamento (su id, que nunca cambia): permite permisos, respaldos y
+    // retención por departamento en S3. Renombrar o mover carpetas NO cambia la clave.
+    const clave = `DOC/${dto.departamentoId}/${hoy.getFullYear()}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${id}.${tipo.ext}`;
     const esExcel = tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS;
 
     await this.dataSource.transaction(async (tx) => {
@@ -113,7 +130,7 @@ export class DocumentosService {
         rtn: dto.rtn ?? null,
         nombreTercero: dto.nombre ?? null,
         fechaDocumento: dto.fechaDocumento ?? null,
-        // excel ya trae sus datos, PDF e imagenes esperan la lectura automatica (B7)
+        // Excel ya trae sus datos; PDF e imágenes esperan la lectura automática (B7)
         estadoLectura: esExcel ? 'NO_APLICA' : 'PENDIENTE',
       });
       await this.storage.subir(clave, archivo.buffer, tipo.mime);
@@ -124,7 +141,7 @@ export class DocumentosService {
 
   // ---------- Listar y buscar ----------
 
-  /** los documentos de UNA carpeta (o de la raiz del departamento) */
+  /** Los documentos de UNA carpeta (o de la raíz del departamento) */
   async listar(filtros: ListarDocumentosDto, usuario: UsuarioSesion) {
     const { departamentoId, carpetaId, pagina, porPagina } = filtros;
     await this.acceso.exigir(usuario, departamentoId, 'ver');
@@ -136,10 +153,11 @@ export class DocumentosService {
     return this.paginar(consulta, pagina, porPagina);
   }
 
-  /** busqueda en todos MIS departamentos (o en uno), con filtros */
+  /** Búsqueda en todos MIS departamentos (o en uno), con filtros */
   async buscar(filtros: BuscarDocumentosDto, usuario: UsuarioSesion) {
-    const { q, departamentoId, formato, tipo, excluirTipo, desde, hasta, pagina, porPagina } = filtros;
-    // fechas: desde el inicio del sistema hasta hoy (el navegador se puede saltar, el backend no)
+    const { q, departamentoId, formato, tipo, excluirTipo, modulo, desde, hasta, pagina, porPagina } = filtros;
+
+    // Fechas: desde el inicio del sistema hasta hoy (el navegador se puede saltar, el backend no)
     const hoy = hoyHonduras();
     for (const fecha of [desde, hasta]) {
       if (fecha && (fecha < FECHA_INICIO || fecha > hoy)) {
@@ -152,7 +170,7 @@ export class DocumentosService {
 
     const consulta = this.consultaBase();
 
-    // departamentos: el elegido (si es mio) o todos los mios
+    // Departamentos: el elegido (si es mío) o todos los míos
     if (departamentoId) {
       await this.acceso.exigir(usuario, departamentoId, 'ver');
       consulta.andWhere('d.departamentoId = :departamentoId', { departamentoId });
@@ -167,7 +185,7 @@ export class DocumentosService {
     if (q) {
       const digitos = q.replace(/[\s-]/g, '');
       if (/^\d{14}$/.test(digitos)) {
-        consulta.andWhere('d.rtn = :rtn', { rtn: digitos }); // parece un RTN
+        consulta.andWhere('d.rtn = :rtn', { rtn: digitos }); // RTN completo
       } else {
         consulta.andWhere(
           new Brackets((o) => {
@@ -175,6 +193,14 @@ export class DocumentosService {
             o.where('d.numeroDocumento ILIKE :inicio', { inicio: `${escaparLike(q)}%` })
               .orWhere('lower(d.nombreTercero) LIKE :parte', { parte })
               .orWhere('lower(d.nombreOriginal) LIKE :parte', { parte });
+            // Solo dígitos (3 a 13): también busca DENTRO del número (sin guiones) y del RTN.
+            // Así "4521" encuentra 000-002-01-00004521 y "0321" un RTN que termina en 0321.
+            if (/^\d{3,13}$/.test(digitos)) {
+              o.orWhere(
+                "regexp_replace(coalesce(d.numero_documento, ''), '[^0-9]', '', 'g') LIKE :digitos",
+                { digitos: `%${digitos}%` },
+              ).orWhere('d.rtn LIKE :digitos');
+            }
           }),
         );
       }
@@ -182,6 +208,7 @@ export class DocumentosService {
     if (formato) consulta.andWhere('d.mimeType IN (:...mimes)', { mimes: [...FORMATOS[formato]] });
     if (tipo) consulta.andWhere('t.codigo = :tipo', { tipo });
     if (excluirTipo) consulta.andWhere('t.codigo <> :excluirTipo', { excluirTipo });
+    if (modulo) consulta.andWhere('t.moduloId = :modulo', { modulo }); // todos los submódulos del módulo
     if (desde) consulta.andWhere('d.subidoEn >= :desde', { desde: `${desde}T00:00:00-06:00` });
     if (hasta) consulta.andWhere('d.subidoEn <= :hasta', { hasta: `${hasta}T23:59:59.999-06:00` });
 
@@ -201,7 +228,7 @@ export class DocumentosService {
     return { contenido, tipo: documento.mimeType, nombre: documento.nombreOriginal };
   }
 
-  /** corregir numero, rtn o tipo (por ejemplo, despues de la lectura automatica) */
+  /** Corregir número, RTN o tipo (por ejemplo, después de la lectura automática) */
   async actualizar(id: string, dto: ActualizarDocumentoDto, usuario: UsuarioSesion): Promise<DocumentoVista> {
     const documento = await this.conAcceso(id, usuario, 'subir');
     const cambios: Partial<Documento> = {};
@@ -215,6 +242,115 @@ export class DocumentosService {
     }
     await this.documentos.update({ id: documento.id }, cambios);
     return this.vista(id);
+  }
+
+  /** Mover a otra carpeta DEL MISMO departamento (null = raíz). Requiere permiso de subir. */
+  async mover(id: string, carpetaId: string | null, usuario: UsuarioSesion) {
+    const documento = await this.conAcceso(id, usuario, 'subir');
+    if ((documento.carpetaId ?? null) === carpetaId) {
+      throw new BadRequestException('El documento ya está en esa carpeta');
+    }
+    // 404 si la carpeta es de otro departamento o está en la papelera
+    const destino = carpetaId ? await this.carpetaActivaDe(carpetaId, documento.departamentoId) : null;
+    const origen = documento.carpetaId ? await this.carpetas.findOneBy({ id: documento.carpetaId }) : null;
+
+    await this.documentos.update({ id }, { carpetaId });
+    return {
+      documento: await this.vista(id),
+      de: origen?.nombre ?? '(raíz)',
+      a: destino?.nombre ?? '(raíz)',
+    };
+  }
+
+  // ---------- Resumen (página de Inicio) ----------
+
+  /**
+   * Números para la página de Inicio, SOLO de mis departamentos (ADMIN: todos).
+   * No devuelve texto leído de los documentos: solo conteos y los 5 más recientes.
+   */
+  async resumen(usuario: UsuarioSesion) {
+    const visibles = await this.acceso.departamentosVisibles(usuario); // null = ADMIN (todos)
+    const dias = ultimosDias(30);
+
+    if (visibles !== null && visibles.length === 0) {
+      return {
+        total: 0, facturas: 0, esteMes: 0, mesAnterior: 0, porLeer: 0, conError: 0,
+        porDia: dias.map((fecha) => ({ fecha, cantidad: 0 })),
+        porTipo: [],
+        recientes: [],
+      };
+    }
+
+    // Documentos activos de mis departamentos
+    const base = () => {
+      const q = this.documentos
+        .createQueryBuilder('d')
+        .innerJoin(TipoDocumento, 't', 't.id = d.tipoDocumentoId')
+        .where('d.eliminadoEn IS NULL');
+      if (visibles !== null) q.andWhere('d.departamentoId IN (:...visibles)', { visibles });
+      return q;
+    };
+
+    // 1. Conteos, en UNA consulta (FILTER = "cuenta solo las filas que cumplen esto")
+    const totales = await base()
+      .select('CAST(count(*) AS int)', 'total')
+      .addSelect("CAST(count(*) FILTER (WHERE t.codigo = 'FAC') AS int)", 'facturas')
+      .addSelect(`CAST(count(*) FILTER (WHERE d.subido_en >= ${INICIO_MES}) AS int)`, 'esteMes')
+      .addSelect(
+        `CAST(count(*) FILTER (WHERE d.subido_en >= ${INICIO_MES} - interval '1 month' AND d.subido_en < ${INICIO_MES}) AS int)`,
+        'mesAnterior',
+      )
+      .addSelect("CAST(count(*) FILTER (WHERE d.estado_lectura IN ('PENDIENTE', 'PROCESANDO')) AS int)", 'porLeer')
+      .addSelect("CAST(count(*) FILTER (WHERE d.estado_lectura = 'ERROR') AS int)", 'conError')
+      .getRawOne<{
+        total: number; facturas: number; esteMes: number; mesAnterior: number; porLeer: number; conError: number;
+      }>();
+
+    // 2. Subidos por día (hora de Honduras), últimos 30 días
+    const filasDia = await base()
+      .select(`to_char(d.subido_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD')`, 'fecha')
+      .addSelect('CAST(count(*) AS int)', 'cantidad')
+      .andWhere(`d.subido_en >= now() - interval '31 days'`)
+      .groupBy('fecha')
+      .getRawMany<{ fecha: string; cantidad: number }>();
+    const cantidadDe = new Map(filasDia.map((f) => [f.fecha, Number(f.cantidad)]));
+    // los días sin documentos también aparecen, con 0
+    const porDia = dias.map((fecha) => ({ fecha, cantidad: cantidadDe.get(fecha) ?? 0 }));
+
+    // 3. Por tipo de documento (los 6 con más documentos)
+    const porTipo = (
+      await base()
+        .select('t.nombre', 'tipo')
+        .addSelect('CAST(count(*) AS int)', 'cantidad')
+        .groupBy('t.nombre')
+        .getRawMany<{ tipo: string; cantidad: number }>()
+    )
+      .map((f) => ({ tipo: f.tipo, cantidad: Number(f.cantidad) }))
+      .sort((a, b) => b.cantidad - a.cantidad)
+      .slice(0, 6);
+
+    // 4. Los 5 subidos más recientemente
+    const consultaRecientes = this.consultaBase();
+    if (visibles !== null) consultaRecientes.andWhere('d.departamentoId IN (:...visibles)', { visibles });
+    const recientes = (
+      await consultaRecientes
+        .orderBy('d.subidoEn', 'DESC')
+        .addOrderBy('d.id', 'DESC')
+        .limit(5)
+        .getRawMany<DocumentoVista>()
+    ).map((f) => ({ ...f, tamanoBytes: Number(f.tamanoBytes) }));
+
+    return {
+      total: Number(totales?.total ?? 0),
+      facturas: Number(totales?.facturas ?? 0),
+      esteMes: Number(totales?.esteMes ?? 0),
+      mesAnterior: Number(totales?.mesAnterior ?? 0),
+      porLeer: Number(totales?.porLeer ?? 0),
+      conError: Number(totales?.conError ?? 0),
+      porDia,
+      porTipo,
+      recientes,
+    };
   }
 
   // ---------- Papelera ----------
@@ -236,7 +372,7 @@ export class DocumentosService {
     return documento;
   }
 
-  /** documentos borrados uno por uno (los borrados con su carpeta se restauran con ella) */
+  /** Documentos borrados uno por uno (los borrados con su carpeta se restauran con ella) */
   async papelera(departamentoId?: string) {
     const filas: Record<string, unknown>[] = await this.dataSource.query(
       `SELECT d.id, d.nombre_original, d.departamento_id, dep.nombre AS departamento,
@@ -266,8 +402,8 @@ export class DocumentosService {
   // ---------- Ayudantes ----------
 
   /**
-   * documentos (las facturas son documentos de tipo FAC)
-   * con los nombres de su departamento, carpeta y tipo, nunca devuelve object_key ni sha256
+   * Documentos (las facturas son documentos de tipo FAC)
+   * con los nombres de su departamento, carpeta y tipo. Nunca devuelve object_key ni sha256.
    */
   private consultaBase(): SelectQueryBuilder<Documento> {
     return this.documentos
@@ -314,8 +450,8 @@ export class DocumentosService {
   }
 
   /**
-   * el documento (activo) y el permiso en SU departamento
-   * mismo "No encontrado" si no existe o si es de otro departamento
+   * El documento (activo) y el permiso en SU departamento.
+   * Mismo "No encontrado" si no existe o si es de otro departamento.
    */
   private async conAcceso(
     id: string,
