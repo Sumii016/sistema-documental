@@ -47,6 +47,10 @@ export interface Documento {
   carpeta: string | null;
   subidoPor: string;
   subidoEn: string;
+  codigoCliente: string | null;
+  vendedor: string | null;
+  tipoVenta: string | null;
+  ordenCompra: string | null;
 }
 
 // lo que sugiere POST /documentos/leer

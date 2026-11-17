@@ -60,6 +60,18 @@ export class Documento {
   @Column({ name: 'fecha_documento', type: 'date', nullable: true })
   fechaDocumento!: string | null;
 
+  @Column({ name: 'codigo_cliente', type: 'varchar', length: 30, nullable: true })
+  codigoCliente!: string | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  vendedor!: string | null;
+
+  @Column({ name: 'tipo_venta', type: 'varchar', length: 40, nullable: true })
+  tipoVenta!: string | null;
+
+  @Column({ name: 'orden_compra', type: 'varchar', length: 50, nullable: true })
+  ordenCompra!: string | null;
+
   @Column({ name: 'estado_lectura', type: 'varchar', length: 20, default: 'PENDIENTE' })
   estadoLectura!: EstadoLectura;
 

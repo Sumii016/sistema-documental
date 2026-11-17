@@ -21,20 +21,41 @@ import { ACEPTADOS, esExcel, EXTENSIONES_ACEPTADAS, hoy, MAX_MB, tamano, tipoDeA
 import { fecha } from '@/lib/formato';
 import { useSesion } from '@/sesion';
 import { arbolActivo, pedirArbol, type Arbol } from '@/lib/modulos';
-import type { DatosLeidos, Documento } from '@/tipos';
+import type { Documento } from '@/tipos';
 
 // Valor del selector de módulo para los tipos sin módulo (Contrato, Otro)
 const SUELTOS = 'sueltos';
 
-// solo los datos esenciales para encontrar el documento despues
+// los datos esenciales para encontrar el documento despues
+// (+ 4 que solo usan las Facturas Cliente)
 interface Datos {
   numeroDocumento: string;
   rtn: string;
   nombre: string;
   fechaDocumento: string;
+  codigoCliente: string;
+  vendedor: string;
+  tipoVenta: string;
+  ordenCompra: string;
 }
 type Campo = keyof Datos;
-const VACIO: Datos = { numeroDocumento: '', rtn: '', nombre: '', fechaDocumento: '' };
+const VACIO: Datos = {
+  numeroDocumento: '', rtn: '', nombre: '', fechaDocumento: '',
+  codigoCliente: '', vendedor: '', tipoVenta: '', ordenCompra: '',
+};
+const BASICOS: Campo[] = ['numeroDocumento', 'rtn', 'nombre', 'fechaDocumento'];
+const DE_FACTURA_CLIENTE: Campo[] = ['codigoCliente', 'vendedor', 'tipoVenta', 'ordenCompra'];
+const FACTURA_CLIENTE = 'FAC';
+// En Facturas Cliente estos datos SIEMPRE vienen en la factura: no se puede guardar sin ellos.
+// (RTN y orden de compra no: el consumidor final no tiene RTN y no todas traen OC)
+const OBLIGATORIOS_FACTURA_CLIENTE: { campo: Campo; nombre: string }[] = [
+  { campo: 'numeroDocumento', nombre: 'número de factura' },
+  { campo: 'fechaDocumento', nombre: 'fecha' },
+  { campo: 'codigoCliente', nombre: 'código de cliente' },
+  { campo: 'nombre', nombre: 'cliente' },
+  { campo: 'vendedor', nombre: 'vendido por' },
+  { campo: 'tipoVenta', nombre: 'tipo de venta' },
+];
 
 // la vista previa se arma en el navegador, con el archivo que se eligio (todavía no se ha subido)
 interface Vista {
@@ -43,13 +64,19 @@ interface Vista {
   tipo: string;
 }
 
-function CampoForm({ id, etiqueta, leido, children }: {
-  id: string; etiqueta: string; leido: boolean; children: ReactNode;
+function CampoForm({ id, etiqueta, leido, obligatorio, children }: {
+  id: string; etiqueta: string; leido: boolean; obligatorio?: boolean; children: ReactNode;
 }) {
   return (
     <div className="grid gap-2">
       <Label htmlFor={id}>
-        {etiqueta} <span className="font-normal text-muted-foreground">(opcional)</span>
+        {etiqueta}{' '}
+        {obligatorio ? (
+          <span className="text-destructive" aria-hidden="true">*</span>
+        ) : (
+          <span className="font-normal text-muted-foreground">(opcional)</span>
+        )}
+        {obligatorio && <span className="sr-only">(obligatorio)</span>}
       </Label>
       {children}
       {leido && (
@@ -83,6 +110,7 @@ export default function SubirDocumento() {
   const [leidos, setLeidos] = useState<Set<Campo>>(new Set());
   const [vista, setVista] = useState<Vista | null>(null);
   const [leyendo, setLeyendo] = useState(false);
+  const [sugerencia, setSugerencia] = useState<{ tipo: string; motivo: string } | null>(null);
   const [arrastrando, setArrastrando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -93,6 +121,9 @@ export default function SubirDocumento() {
   useEffect(() => {
     datosActuales.current = datos;
   }, [datos]);
+
+  // Submódulo con el que se leyó el archivo (cada submódulo puede tener su propio lector)
+  const tipoLeido = useRef(tipo);
 
   // Módulos y submódulos activos; si llegó ?tipo=, se elige su módulo
   useEffect(() => {
@@ -128,6 +159,34 @@ export default function SubirDocumento() {
   // Es factura si su módulo o su nombre dicen "factura" (para el aviso del formato del SAR)
   const esFactura = /factura/i.test(moduloElegido?.nombre ?? '') || /factura/i.test(tipoElegido?.nombre ?? '');
 
+  // Si cambia el submódulo con un archivo ya elegido, se vuelve a leer con SU lector.
+  // Lo que llenó el sistema (amarillo, sin tocar) se reemplaza; lo que escribió la persona se respeta.
+  useEffect(() => {
+    if (!vista || esExcel(vista.tipo) || tipoLeido.current === tipo) return;
+    const limpio = { ...datosActuales.current };
+    for (const c of leidos) limpio[c] = '';
+    datosActuales.current = limpio;
+    setDatos(limpio);
+    setLeidos(new Set());
+    void leer(vista.archivo, tipo);
+    // solo cuando cambia el submódulo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tipo]);
+
+  /** Nombre de un submódulo por su código ("FAC" -> "Facturas Cliente") */
+  function nombreDeTipo(codigo: string): string {
+    const todos = [...(arbol?.modulos.flatMap((m) => m.tipos) ?? []), ...(arbol?.sueltos ?? [])];
+    return todos.find((t) => t.codigo === codigo)?.nombre ?? codigo;
+  }
+
+  /** "Cambiar a …": elige el submódulo sugerido (y se vuelve a leer con su lector) */
+  function usarSugerencia() {
+    if (!sugerencia || !arbol) return;
+    const m = arbol.modulos.find((x) => x.tipos.some((t) => t.codigo === sugerencia.tipo));
+    setModuloSel(m ? String(m.id) : SUELTOS);
+    setTipo(sugerencia.tipo);
+  }
+
   function elegirModulo(valor: string) {
     setModuloSel(valor);
     const lista = valor === SUELTOS ? (arbol?.sueltos ?? []) : (arbol?.modulos.find((m) => String(m.id) === valor)?.tipos ?? []);
@@ -152,14 +211,19 @@ export default function SubirDocumento() {
     };
   }
 
-  /** lee el archivo en el servidor y llena SOLO los campos que esten vacios */
-  async function leer(f: File) {
+  /**
+   * Lee el archivo en el servidor y llena SOLO los campos que estén vacíos.
+   * Le dice al servidor el submódulo: "Facturas Cliente" tiene un lector exacto.
+   */
+  async function leer(f: File, codigo: string) {
+    tipoLeido.current = codigo;
     const turno = ++lecturaActual.current;
     setLeyendo(true);
     try {
       const cuerpo = new FormData();
       cuerpo.append('archivo', f);
-      const r = await api<{ campos: DatosLeidos; advertencias: string[] }>('/documentos/leer', {
+      const ruta = `/documentos/leer${codigo ? `?tipo=${encodeURIComponent(codigo)}` : ''}`;
+      const r = await api<{ campos: Partial<Record<Campo, string>>; advertencias: string[]; sugerencia?: { tipo: string; motivo: string }; }>(ruta, {
         method: 'POST',
         body: cuerpo,
       });
@@ -178,6 +242,19 @@ export default function SubirDocumento() {
       setDatos(nuevo);
       setLeidos(llenados);
       r.advertencias.forEach((a) => toast.warning(a));
+      // si la persona no habia elegido submadulo, se preselecciona el sugerido
+      // (el servidor ya leyo con ese lector: no se vuelve a leer)
+      const s = r.sugerencia ?? null;
+      setSugerencia(s);
+      if (s && !codigo) {
+        const m = arbol?.modulos.find((x) => x.tipos.some((t) => t.codigo === s.tipo));
+        const suelto = arbol?.sueltos.some((t) => t.codigo === s.tipo);
+        if (m || suelto) {
+          tipoLeido.current = s.tipo;
+          setModuloSel(m ? String(m.id) : SUELTOS);
+          setTipo(s.tipo);
+        }
+      }
     } catch {
       if (turno === lecturaActual.current) {
         toast.warning('No se pudieron leer los datos automáticamente. Llénalos a mano.');
@@ -203,12 +280,14 @@ export default function SubirDocumento() {
     setDatos(VACIO);
     datosActuales.current = VACIO;
     setLeidos(new Set());
+    setSugerencia(null);
     setVista({ archivo: f, datos: await f.arrayBuffer(), tipo: mime });
-    if (!esExcel(mime)) void leer(f); // los excel no se leen: ya traen sus datos
+    if (!esExcel(mime)) void leer(f, tipo); // los excel no se leen: ya traen sus datos
   }
 
   function quitar() {
     lecturaActual.current++;
+    setSugerencia(null);
     setVista(null);
     setLeyendo(false);
     setDatos(VACIO);
@@ -227,6 +306,10 @@ export default function SubirDocumento() {
     setError(null);
     if (!departamentoId) return setError('Elige el departamento.');
     if (!tipoElegido) return setError('Elige el módulo y el submódulo.');
+    if (tipo === FACTURA_CLIENTE) {
+      const faltan = OBLIGATORIOS_FACTURA_CLIENTE.filter((o) => !datos[o.campo].trim()).map((o) => o.nombre);
+      if (faltan.length > 0) return setError(`Faltan datos obligatorios: ${faltan.join(', ')}.`);
+    }
     if (!archivo) return setError('Adjunta el documento.');
     setConfirmar(true);
   }
@@ -238,7 +321,9 @@ export default function SubirDocumento() {
     cuerpo.append('departamentoId', departamentoId);
     if (carpetaId) cuerpo.append('carpetaId', carpetaId);
     cuerpo.append('tipo', tipo);
-    for (const [clave, valor] of Object.entries(datos)) {
+    for (const [clave, valor] of Object.entries(datos) as [Campo, string][]) {
+      // los datos de factura de cliente solo se mandan si es Facturas Cliente
+      if (DE_FACTURA_CLIENTE.includes(clave) && tipo !== FACTURA_CLIENTE) continue;
       if (valor.trim()) cuerpo.append(clave, valor.trim()); // los vacios no se mandan
     }
     cuerpo.append('archivo', archivo);
@@ -266,7 +351,9 @@ export default function SubirDocumento() {
   const nombreTipo = tipoElegido
     ? `${moduloElegido ? `${moduloElegido.nombre} › ` : ''}${tipoElegido.nombre}`
     : '';
-  const vacios = (Object.keys(VACIO) as Campo[]).filter((c) => !datos[c].trim());
+  const esFacturaCliente = tipo === FACTURA_CLIENTE;
+  // solo los 4 básicos cuentan como "vacíos" (la orden de compra puede no existir)
+  const vacios = [...BASICOS, ...(esFacturaCliente ? (['codigoCliente'] as Campo[]) : [])].filter((c) => !datos[c].trim());
   const avisos: string[] = [];
   if (leidos.size > 0) avisos.push(`${leidos.size} dato(s) los llenó el sistema y no los has corregido: compáralos con la vista previa.`);
   if (!carpetaId) avisos.push('No elegiste carpeta: quedará suelto en la raíz del departamento.');
@@ -281,8 +368,16 @@ export default function SubirDocumento() {
     { etiqueta: 'Archivo', valor: archivo?.name ?? '' },
     { etiqueta: esFactura ? 'Número de factura' : 'Número', valor: datos.numeroDocumento.trim() },
     { etiqueta: 'RTN', valor: datos.rtn.trim() },
-    { etiqueta: esFactura ? 'Cliente o proveedor' : 'Persona o empresa', valor: datos.nombre.trim() },
+    { etiqueta: esFacturaCliente ? 'Cliente' : esFactura ? 'Cliente o proveedor' : 'Persona o empresa', valor: datos.nombre.trim() },
     { etiqueta: 'Fecha', valor: datos.fechaDocumento ? fecha(datos.fechaDocumento) : '' },
+    ...(esFacturaCliente
+      ? [
+          { etiqueta: 'Código de cliente', valor: datos.codigoCliente.trim() },
+          { etiqueta: 'Vendido por', valor: datos.vendedor.trim() },
+          { etiqueta: 'Tipo de venta', valor: datos.tipoVenta.trim() },
+          { etiqueta: 'Orden de compra', valor: datos.ordenCompra.trim() },
+        ]
+      : []),
   ];
 
   if (permitidos.length === 0) {
@@ -454,6 +549,29 @@ export default function SubirDocumento() {
                   </Select>
                 </div>
               )}
+              {sugerencia && vista && !leyendo && (
+                tipo === sugerencia.tipo ? (
+                  <p className="flex gap-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+                    <Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      Detectado como <strong>{nombreDeTipo(sugerencia.tipo)}</strong>: {sugerencia.motivo}. Revisa que
+                      sea correcto.
+                    </span>
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                    <span className="flex gap-2">
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        Este archivo parece <strong>{nombreDeTipo(sugerencia.tipo)}</strong> ({sugerencia.motivo}).
+                      </span>
+                    </span>
+                    <Button type="button" size="sm" variant="outline" className="w-fit" onClick={usarSugerencia}>
+                      Cambiar a {nombreDeTipo(sugerencia.tipo)}
+                    </Button>
+                  </div>
+                )
+              )}
             </div>
 
             <fieldset className="grid gap-4">
@@ -462,6 +580,7 @@ export default function SubirDocumento() {
                 id="numeroDocumento"
                 etiqueta={esFactura ? 'Número de factura' : 'Número del documento'}
                 leido={leidos.has('numeroDocumento')}
+                obligatorio={esFacturaCliente}
               >
                 <Input
                   {...campo('numeroDocumento')}
@@ -475,8 +594,9 @@ export default function SubirDocumento() {
               </CampoForm>
               <CampoForm
                 id="nombre"
-                etiqueta={esFactura ? 'Cliente o proveedor' : 'Persona o empresa'}
+                etiqueta={esFacturaCliente ? 'Cliente' : esFactura ? 'Cliente o proveedor' : 'Persona o empresa'}
                 leido={leidos.has('nombre')}
+                obligatorio={esFacturaCliente}
               >
                 <Input {...campo('nombre')} minLength={2} maxLength={150} />
               </CampoForm>
@@ -484,9 +604,28 @@ export default function SubirDocumento() {
                 id="fechaDocumento"
                 etiqueta={esFactura ? 'Fecha de emisión' : 'Fecha del documento'}
                 leido={leidos.has('fechaDocumento')}
+                obligatorio={esFacturaCliente}
               >
                 <Input {...campo('fechaDocumento')} type="date" max={hoy()} />
               </CampoForm>
+
+              {/* Solo Facturas Cliente */}
+              {esFacturaCliente && (
+                <>
+                  <CampoForm id="codigoCliente" etiqueta="Código de cliente" leido={leidos.has('codigoCliente')} obligatorio>
+                    <Input {...campo('codigoCliente')} maxLength={30} />
+                  </CampoForm>
+                  <CampoForm id="vendedor" etiqueta="Vendido por" leido={leidos.has('vendedor')} obligatorio>
+                    <Input {...campo('vendedor')} minLength={2} maxLength={100} />
+                  </CampoForm>
+                  <CampoForm id="tipoVenta" etiqueta="Tipo de venta" leido={leidos.has('tipoVenta')} obligatorio>
+                    <Input {...campo('tipoVenta')} minLength={2} maxLength={40} placeholder="Contado, crédito…" />
+                  </CampoForm>
+                  <CampoForm id="ordenCompra" etiqueta="Orden de compra" leido={leidos.has('ordenCompra')}>
+                    <Input {...campo('ordenCompra')} maxLength={50} placeholder="Solo si la factura la trae" />
+                  </CampoForm>
+                </>
+              )}
             </fieldset>
 
             <p className="rounded-lg border border-[#f0d9a8] bg-[#fff8ec] p-3 text-sm text-[#6b4a0d]">

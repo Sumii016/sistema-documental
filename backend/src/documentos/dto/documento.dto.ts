@@ -48,6 +48,34 @@ class DatosDocumento {
   @Transform(limpiar)
   @Matches(FECHA, { message: 'fechaDocumento debe tener formato AAAA-MM-DD' })
   fechaDocumento?: string;
+
+  @ApiPropertyOptional({ example: '0000000000001', description: 'Código del cliente' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @Length(1, 30)
+  codigoCliente?: string;
+
+  @ApiPropertyOptional({ description: 'Quién realizó la venta' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @Length(2, 100)
+  vendedor?: string;
+
+  @ApiPropertyOptional({ example: 'CONTADO' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @Length(2, 40)
+  tipoVenta?: string;
+
+  @ApiPropertyOptional({ example: 'OC-2026-0215', description: 'Solo si la factura la trae' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @Length(1, 50)
+  ordenCompra?: string;
 }
 
 export class SubirDocumentoDto extends DatosDocumento {
@@ -125,6 +153,13 @@ export class BuscarDocumentosDto extends Paginacion {
   @IsOptional()
   @Matches(/^[A-Z0-9_-]{2,20}$/)
   excluirTipo?: string;
+
+  @ApiPropertyOptional({ example: 'CONTADO', description: 'Facturas Cliente: solo este tipo de venta' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @Length(1, 40)
+  tipoVenta?: string;
 
   @ApiPropertyOptional({ example: 1, description: 'Id del módulo: todos sus submódulos (tipos)' })
   @IsOptional()

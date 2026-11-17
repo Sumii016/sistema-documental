@@ -83,11 +83,15 @@ export class DocumentosController {
   @ApiOperation({
     summary: 'Leer un documento y SUGERIR número, RTN, nombre y fecha',
     description:
-      'No guarda nada: sirve para llenar el formulario antes de subir. PDF con texto: inmediato. Escaneo: OCR, 2-10 s por página.',
+      'No guarda nada: sirve para llenar el formulario antes de subir. ?tipo=FAC usa el lector exacto de Facturas Cliente (también código de cliente, vendedor, tipo de venta y OC). PDF con texto: inmediato. Escaneo: OCR, 2-10 s por página.',
   })
   @ApiOkResponse({ description: '{ campos, advertencias }' })
   @ApiBadRequestResponse({ description: 'Falta el archivo o el tipo no es válido' })
-  async leer(@UploadedFile() archivo: Express.Multer.File | undefined) {
+  async leer(
+    @UploadedFile() archivo: Express.Multer.File | undefined,
+    // submodulo elegido (FAC, FPR…) va en la URL (?tipo=FAC) porque el formulario solo acepta el archivo
+    @Query('tipo') submodulo?: string,
+  ) {
     if (!archivo || archivo.size === 0) throw new BadRequestException('Falta el archivo');
     const tipo = detectarTipoDocumento(archivo.buffer);
     if (!tipo) throw new BadRequestException('Solo se aceptan PDF, PNG, JPEG o Excel sin macros');
@@ -95,7 +99,9 @@ export class DocumentosController {
       return { campos: {}, advertencias: ['Los Excel no se leen automáticamente. Llene los datos a mano.'] };
     }
     try {
-      return await this.lectura.leerCampos(archivo.buffer, tipo.mime);
+      // solo un codigo valido (2 a 10 letras) llega al lector, cualquier otra cosa se ignora
+      const codigo = submodulo && /^[A-Z]{2,10}$/.test(submodulo) ? submodulo : undefined;
+      return await this.lectura.leerCampos(archivo.buffer, tipo.mime, codigo);
     } catch {
       // sin detalles ni texto: son datos de clientes
       throw new UnprocessableEntityException('No se pudo leer el archivo. Llene los datos a mano.');
@@ -105,7 +111,7 @@ export class DocumentosController {
   @Post()
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @UseInterceptors(
-    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES, files: 1, fields: 10 } }),
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES, files: 1, fields: 14 } }),
   )
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: SubirDocumentoConArchivoDto })
@@ -160,6 +166,12 @@ export class DocumentosController {
   @ApiOkResponse({ description: 'Conteos, documentos por día, por tipo y los 5 más recientes' })
   resumen(@UsuarioActual() usuario: UsuarioSesion) {
     return this.servicio.resumen(usuario);
+  }
+
+  @Get('tipos-venta')
+  @ApiOperation({ summary: 'Tipos de venta de mis departamentos (filtro de Facturas Cliente)' })
+  tiposVenta(@UsuarioActual() usuario: UsuarioSesion) {
+    return this.servicio.tiposVenta(usuario);
   }
 
   @Get('papelera')
@@ -267,7 +279,6 @@ export class DocumentosController {
     });
     return r.documento;
   }
-
 
   @Delete(':id')
   @ApiOperation({ summary: 'Mandar un documento a la papelera', description: 'Solo el jefe o ADMIN.' })

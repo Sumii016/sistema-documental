@@ -6,9 +6,10 @@ import {
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
+import type { DatosFacturaCliente } from './lector-factura-cliente';
 import { LecturaService } from './lectura.service';
 
-const CADA_MS = 5_000; // cada cuánto revisa si hay documentos pendientes
+const CADA_MS = 5_000; // cada cuanto revisa si hay documentos pendientes
 const MAX_INTENTOS = 3;
 
 interface Trabajo {
@@ -16,15 +17,16 @@ interface Trabajo {
   object_key: string;
   mime_type: string;
   intentos_lectura: number;
+  tipo_codigo: string; // submodulo (FAC, FPR…): decide que lector se usa
 }
 
 /**
- * Cola de lectura en segundo plano, usando la propia tabla `documentos`:
- * PENDIENTE -> PROCESANDO -> LEIDO (o ERROR después de 3 intentos).
+ * cola de lectura en segundo plano, usando la propia tabla `documentos`:
+ * PENDIENTE -> PROCESANDO -> LEIDO (o ERROR despues de 3 intentos)
  *
- * "FOR UPDATE SKIP LOCKED" toma un documento que nadie más esté leyendo:
- * aunque haya 2 copias de la API, nunca leen el mismo documento a la vez.
- * Si la API se reinicia, lo pendiente sigue en la BD: no se pierde nada.
+ * "FOR UPDATE SKIP LOCKED" toma un documento que nadie mas este leyendo:
+ * aunque haya 2 copias de la API, nunca leen el mismo documento a la vez
+ * si la API se reinicia, lo pendiente sigue en la BD: no se pierde nada
  */
 @Injectable()
 export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -50,7 +52,7 @@ export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestr
     clearInterval(this.temporizador);
   }
 
-  /** Lee uno tras otro hasta vaciar la cola. Si ya está trabajando, no empieza otra vuelta. */
+  /** lee uno tras otro hasta vaciar la cola, si ya esta trabajando, no empieza otra vuelta */
   async procesarPendientes(): Promise<void> {
     if (this.ocupado) return;
     this.ocupado = true;
@@ -66,7 +68,7 @@ export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
-  /** Documentos que se quedaron "PROCESANDO" (la API se cayó a medias) y ya no tienen intentos */
+  /** documentos que se quedaron "PROCESANDO" (la API se cayo a medias) y ya no tienen intentos */
   private async marcarAtascados() {
     await this.dataSource.query(
       `UPDATE documentos SET estado_lectura = 'ERROR'
@@ -78,7 +80,7 @@ export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async procesarUno(): Promise<boolean> {
-    // 1. Tomar UN documento pendiente (o atascado con intentos disponibles)
+    // 1. tomar UN documento pendiente (o atascado con intentos disponibles)
     const [filas] = (await this.dataSource.query(
       `UPDATE documentos
           SET estado_lectura = 'PROCESANDO',
@@ -96,17 +98,21 @@ export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestr
            ORDER BY subido_en
            LIMIT 1
            FOR UPDATE SKIP LOCKED)
-        RETURNING id, object_key, mime_type, intentos_lectura`,
+        RETURNING id, object_key, mime_type, intentos_lectura,
+                  (SELECT t.codigo FROM tipos_documento t
+                    WHERE t.id = documentos.tipo_documento_id) AS tipo_codigo`,
       [MAX_INTENTOS],
     )) as [Trabajo[], number];
 
     const trabajo = filas[0];
-    if (!trabajo) return false; // cola vacía
+    if (!trabajo) return false; // cola vacia
 
-    // 2. Leer y guardar lo encontrado (COALESCE: no pisar lo que una persona ya escribió)
+    // 2. leer y guardar lo encontrado (COALESCE: no pisar lo que una persona ya escribio)
     try {
       const contenido = await this.storage.obtener(trabajo.object_key);
-      const { campos } = await this.lectura.leerCampos(contenido, trabajo.mime_type);
+      // Facturas Cliente usa su lector exacto, que además trae código de cliente, vendedor…
+      const { campos } = await this.lectura.leerCampos(contenido, trabajo.mime_type, trabajo.tipo_codigo);
+      const extra = campos as DatosFacturaCliente; // en los demas submodulos estos vienen vacios
       await this.dataSource.query(
         `UPDATE documentos
             SET estado_lectura = 'LEIDO',
@@ -114,7 +120,11 @@ export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestr
                 numero_documento = COALESCE(numero_documento, $2),
                 rtn = COALESCE(rtn, $3),
                 nombre_tercero = COALESCE(nombre_tercero, $4),
-                fecha_documento = COALESCE(fecha_documento, $5::date)
+                fecha_documento = COALESCE(fecha_documento, $5::date),
+                codigo_cliente = COALESCE(codigo_cliente, $6),
+                vendedor = COALESCE(vendedor, $7),
+                tipo_venta = COALESCE(tipo_venta, $8),
+                orden_compra = COALESCE(orden_compra, $9)
           WHERE id = $1`,
         [
           trabajo.id,
@@ -122,17 +132,21 @@ export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestr
           campos.rtn ?? null,
           campos.nombre ?? null,
           campos.fechaDocumento ?? null,
+          extra.codigoCliente ?? null,
+          extra.vendedor ?? null,
+          extra.tipoVenta?.toUpperCase() ?? null,
+          extra.ordenCompra ?? null,
         ],
       );
     } catch (e) {
-    // Un archivo danado no se arregla reintentando: va directo a ERROR
+      // un archivo danado no se arregla reintentando: va directo a ERROR
       const permanente = (e as Error).name === 'InvalidPDFException';
       const final = permanente || trabajo.intentos_lectura >= MAX_INTENTOS;
       await this.dataSource.query(`UPDATE documentos SET estado_lectura = $2 WHERE id = $1`, [
         trabajo.id,
         final ? 'ERROR' : 'PENDIENTE',
       ]);
-      // Solo el id y el tipo de error: nunca el contenido del documento
+      // solo el id y el tipo de error: nunca el contenido del documento
       this.log.warn(
         `No se pudo leer el documento ${trabajo.id} (intento ${trabajo.intentos_lectura}): ${(e as Error).name}`,
       );

@@ -53,6 +53,10 @@ export interface DocumentoVista {
   rtn: string | null;
   nombre: string | null;
   fechaDocumento: string | null;
+  codigoCliente: string | null;
+  vendedor: string | null;
+  tipoVenta: string | null;
+  ordenCompra: string | null;
   estadoLectura: string;
   departamentoId: string;
   departamento: string;
@@ -130,6 +134,10 @@ export class DocumentosService {
         rtn: dto.rtn ?? null,
         nombreTercero: dto.nombre ?? null,
         fechaDocumento: dto.fechaDocumento ?? null,
+        codigoCliente: dto.codigoCliente ?? null,
+        vendedor: dto.vendedor ?? null,
+        tipoVenta: dto.tipoVenta?.toUpperCase() ?? null,
+        ordenCompra: dto.ordenCompra ?? null,
         // Excel ya trae sus datos; PDF e imágenes esperan la lectura automática (B7)
         estadoLectura: esExcel ? 'NO_APLICA' : 'PENDIENTE',
       });
@@ -192,6 +200,8 @@ export class DocumentosService {
             const parte = `%${escaparLike(q.toLowerCase())}%`;
             o.where('d.numeroDocumento ILIKE :inicio', { inicio: `${escaparLike(q)}%` })
               .orWhere('lower(d.nombreTercero) LIKE :parte', { parte })
+              .orWhere('lower(d.codigoCliente) LIKE :parte', { parte })
+              .orWhere('lower(d.ordenCompra) LIKE :parte', { parte })
               .orWhere('lower(d.nombreOriginal) LIKE :parte', { parte });
             // Solo dígitos (3 a 13): también busca DENTRO del número (sin guiones) y del RTN.
             // Así "4521" encuentra 000-002-01-00004521 y "0321" un RTN que termina en 0321.
@@ -209,6 +219,7 @@ export class DocumentosService {
     if (tipo) consulta.andWhere('t.codigo = :tipo', { tipo });
     if (excluirTipo) consulta.andWhere('t.codigo <> :excluirTipo', { excluirTipo });
     if (modulo) consulta.andWhere('t.moduloId = :modulo', { modulo }); // todos los submódulos del módulo
+    if (filtros.tipoVenta) consulta.andWhere('d.tipoVenta = :tipoVenta', { tipoVenta: filtros.tipoVenta.toUpperCase() });
     if (desde) consulta.andWhere('d.subidoEn >= :desde', { desde: `${desde}T00:00:00-06:00` });
     if (hasta) consulta.andWhere('d.subidoEn <= :hasta', { hasta: `${hasta}T23:59:59.999-06:00` });
 
@@ -236,6 +247,10 @@ export class DocumentosService {
     if (dto.rtn !== undefined) cambios.rtn = dto.rtn;
     if (dto.nombre !== undefined) cambios.nombreTercero = dto.nombre;
     if (dto.fechaDocumento !== undefined) cambios.fechaDocumento = dto.fechaDocumento;
+    if (dto.codigoCliente !== undefined) cambios.codigoCliente = dto.codigoCliente;
+    if (dto.vendedor !== undefined) cambios.vendedor = dto.vendedor;
+    if (dto.tipoVenta !== undefined) cambios.tipoVenta = dto.tipoVenta.toUpperCase();
+    if (dto.ordenCompra !== undefined) cambios.ordenCompra = dto.ordenCompra;
     if (dto.tipo !== undefined) cambios.tipoDocumentoId = (await this.tipoPorCodigo(dto.tipo)).id;
     if (Object.keys(cambios).length === 0) {
       throw new BadRequestException('Envíe al menos un campo: numeroDocumento, rtn, nombre, fechaDocumento o tipo');
@@ -353,6 +368,20 @@ export class DocumentosService {
     };
   }
 
+  /** tipos de venta que existen en MIS departamentos (para el filtro de Facturas Cliente) */
+  async tiposVenta(usuario: UsuarioSesion): Promise<string[]> {
+    const visibles = await this.acceso.departamentosVisibles(usuario);
+    if (visibles !== null && visibles.length === 0) return [];
+    const q = this.documentos
+      .createQueryBuilder('d')
+      .select('DISTINCT d.tipoVenta', 'tipoVenta')
+      .where('d.eliminadoEn IS NULL')
+      .andWhere('d.tipoVenta IS NOT NULL');
+    if (visibles !== null) q.andWhere('d.departamentoId IN (:...visibles)', { visibles });
+    const filas = await q.orderBy('"tipoVenta"').getRawMany<{ tipoVenta: string }>();
+    return filas.map((f) => f.tipoVenta);
+  }
+
   // ---------- Papelera ----------
 
   async eliminar(id: string, usuario: UsuarioSesion): Promise<Documento> {
@@ -421,6 +450,10 @@ export class DocumentosService {
       .addSelect('d.rtn', 'rtn')
       .addSelect('d.nombreTercero', 'nombre')
       .addSelect("to_char(d.fecha_documento, 'YYYY-MM-DD')", 'fechaDocumento')
+      .addSelect('d.codigoCliente', 'codigoCliente')
+      .addSelect('d.vendedor', 'vendedor')
+      .addSelect('d.tipoVenta', 'tipoVenta')
+      .addSelect('d.ordenCompra', 'ordenCompra')
       .addSelect('d.estadoLectura', 'estadoLectura')
       .addSelect('d.departamentoId', 'departamentoId')
       .addSelect('dep.nombre', 'departamento')

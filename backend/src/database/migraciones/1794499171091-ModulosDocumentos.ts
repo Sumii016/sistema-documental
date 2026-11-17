@@ -1,25 +1,25 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Módulos y submódulos.
- * - MÓDULO (tabla nueva "modulos"): un grupo, por ejemplo Facturas o Inventario.
- * - SUBMÓDULO = un tipo de documento (tabla "tipos_documento"), ahora con modulo_id.
- *   Los documentos siguen apuntando a su tipo: NINGÚN documento cambia.
- * Un tipo sin módulo (Contrato, Otro) aparece suelto en el menú.
+ * Modulos y submodulos,
+ * - MODULO (tabla nueva "modulos"): un grupo, por ejemplo Facturas o Inventario
+ * - SUBMODULO = un tipo de documento (tabla "tipos_documento"), ahora con modulo_id
+ *   Los documentos siguen apuntando a su tipo: NINGUN documento cambia
+ * Un tipo sin modulo (Contrato, Otro) aparece suelto en el menu
  *
  * Datos que deja cargados:
  *   Facturas          -> Facturas Cliente (FAC, antes "Factura"), Facturas Proveedores (FPR)
  *   Pagos             -> Pagos a Proveedores (PPR)
  *   Inventario        -> Inventario Repuestos (INR), Inventario Motos (INM)
- *   Órdenes de compra -> Orden de compra (ORC)
- *   Se BORRA el tipo Acta (ACT): pedido explícito, y no tiene documentos.
- *   Si tuviera alguno, la llave foránea detiene la migración y no se cambia nada.
+ *   ordenes de compra -> Orden de compra (ORC)
+ *   se BORRA el tipo Acta (ACT): pedido explicito, y no tiene documentos
+ *   si tuviera alguno, la llave foranea detiene la migracion y no se cambia nada
  */
 export class ModulosDocumentos1794499171091 implements MigrationInterface {
   name = 'ModulosDocumentos1794499171091';
 
   public async up(q: QueryRunner): Promise<void> {
-    // ---- 1. Tabla de módulos ----
+    // ---- 1. Tabla de modulos ----
     await q.query(`
       CREATE TABLE modulos (
         id        integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -30,10 +30,10 @@ export class ModulosDocumentos1794499171091 implements MigrationInterface {
         CONSTRAINT ck_modulos_nombre CHECK (btrim(nombre) <> '')
       )
     `);
-    // sin repetir nombres, sin importar mayúsculas ("Pagos" y "pagos" son el mismo)
+    // sin repetir nombres, sin importar mayusculas ("Pagos" y "pagos" son el mismo)
     await q.query(`CREATE UNIQUE INDEX ux_modulos_nombre ON modulos (lower(nombre))`);
 
-    // ---- 2. Cada tipo de documento puede pertenecer a un módulo ----
+    // ---- 2. Cada tipo de documento puede pertenecer a un modulo ----
     await q.query(`
       ALTER TABLE tipos_documento
         ADD COLUMN modulo_id integer NULL
@@ -41,7 +41,7 @@ export class ModulosDocumentos1794499171091 implements MigrationInterface {
     `);
     await q.query(`CREATE INDEX idx_tipos_documento_modulo ON tipos_documento (modulo_id)`);
 
-    // ---- 3. Permisos de la API: leer, crear y modificar. NUNCA borrar ----
+    // ---- 3. Permisos de la API: leer, crear y modificar, NUNCA borrar ----
     await q.query(`GRANT SELECT, INSERT, UPDATE ON modulos TO docs_app`);
 
     // ---- 4. Estructura inicial ----
@@ -64,15 +64,15 @@ export class ModulosDocumentos1794499171091 implements MigrationInterface {
         ('INM', 'Inventario Motos',     ${modulo('Inventario')})
     `);
 
-    // ---- 5. Borrar Actas (sin documentos; si hubiera, la llave foránea lo impide) ----
+    // ---- 5. Borrar Actas (sin documentos; si hubiera, la llave foranea lo impide) ----
     await q.query(`DELETE FROM tipos_documento WHERE codigo = 'ACT'`);
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    // Vuelve Actas (con otro id; no tenía documentos)
+    // vuelve Actas (con otro id; no tenia documentos)
     await q.query(`INSERT INTO tipos_documento (codigo, nombre) VALUES ('ACT', 'Acta') ON CONFLICT (codigo) DO NOTHING`);
-    // Los tipos nuevos se quitan. Si ya tienen documentos, la llave foránea detiene el down:
-    // primero hay que reclasificar esos documentos.
+    // los tipos nuevos se quitan, si ya tienen documentos, la llave foranea detiene el down:
+    // primero hay que reclasificar esos documentos
     await q.query(`DELETE FROM tipos_documento WHERE codigo IN ('FPR', 'PPR', 'INR', 'INM')`);
     await q.query(`UPDATE tipos_documento SET nombre = 'Factura' WHERE codigo = 'FAC'`);
 
