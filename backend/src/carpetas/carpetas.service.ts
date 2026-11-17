@@ -18,8 +18,11 @@ const esDuplicado = (e: unknown) =>
 
 const NOMBRE_REPETIDO = 'Ya existe una carpeta con ese nombre en ese lugar';
 
+/** dias que una carpeta se puede restaurar desde la papelera (luego se oculta, NO se borra) */
+const diasPapelera = () => Math.max(1, Number(process.env.PAPELERA_DIAS) || 30);
+
 export interface Tramo {
-    is: string;
+    id: string;
     nombre: string;
 }
 
@@ -156,9 +159,10 @@ export class CarpetasService{
                 WHERE c.eliminado_en IS NOT NULL
                     AND (p.id IS NULL OR p.eliminado_en IS DISTINCT FROM c.eliminado_en)
                     AND ($1::uuid IS NULL OR c.departamento_id = $1)
+                    AND c.eliminado_en >= now() - make_interval(days => $2)
                 ORDER BY c.eliminado_en DESC
                 LIMIT 100`,
-            [departamentoId ?? null],
+            [departamentoId ?? null, diasPapelera()],
         );
         return filas.map((f) => ({ 
             id: f.id,
@@ -170,10 +174,14 @@ export class CarpetasService{
         }));
         }
 
-        /** restaura la carpeta con todo lo que se borro junto con ella (solo admin) */
-        async restaurar(id: string) {
-            const carpeta = await this.carpetas.findOneBy({ id });
+    /** restaura la carpeta con todo lo que se borro junto con ella (solo admin) */
+    async restaurar(id: string) {
+    const carpeta = await this.carpetas.findOneBy({ id });
     if (!carpeta || !carpeta.eliminadoEn) throw new NotFoundException('No está en la papelera');
+    const limite = Date.now() - diasPapelera() * 24 * 60 * 60 * 1000;
+    if (carpeta.eliminadoEn.getTime() < limite) {
+      throw new NotFoundException(`Ya pasaron ${diasPapelera()} días en la papelera: no se puede restaurar`);
+    }
  
     if (carpeta.padreId) {
       const padre = await this.carpetas.findOneBy({ id: carpeta.padreId });

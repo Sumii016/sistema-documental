@@ -23,6 +23,7 @@ import {
 import { useSesion } from '@/sesion';
 import { NOMBRE_ROL, type MiDepartamento } from '@/tipos';
 import logo from '@/assets/logo-didemo.png';
+import logoIcono from '@/assets/logo-icono.png';
 
 interface Opcion {
   ruta: string;
@@ -234,15 +235,15 @@ function Logo() {
       <img
         src={logo}
         alt="DIDEMO · Distribuidora de Motores S.A. — Honda"
-        className="h-12 w-full object-contain object-left group-data-[collapsible=icon]:hidden"
+        className="mx-auto h-auto w-full max-w-[210px] object-contain group-data-[collapsible=icon]:hidden"
       />
-      {/* Menú colapsado: solo una "D" */}
-      <div
+      {/* Menú colapsado: solo el ala de Honda */}
+      <img
+        src={logoIcono}
+        alt=""
         aria-hidden="true"
-        className="mx-auto hidden size-8 place-items-center rounded-md bg-primary font-display text-lg font-bold italic text-primary-foreground group-data-[collapsible=icon]:grid"
-      >
-        D
-      </div>
+        className="mx-auto hidden size-8 object-contain group-data-[collapsible=icon]:block"
+      />
     </>
   );
 }
@@ -421,27 +422,26 @@ export default function Plantilla() {
   return (
     // Los tooltips del menú (nombre al pasar el mouse) necesitan este "proveedor" alrededor
     <TooltipProvider delayDuration={0}>
-    <SidebarProvider defaultOpen={abiertoAlEntrar}>
-      {/* collapsible="icon": al cerrarlo queda una franja con solo los íconos */}
-      <Sidebar collapsible="icon" className="[&_[data-sidebar=sidebar]]:bg-[#fafaf9]">
-        <SidebarHeader className="px-4 py-5 group-data-[collapsible=icon]:px-2">
-          <Logo />
-        </SidebarHeader>
+      <SidebarProvider defaultOpen={abiertoAlEntrar}>
 
-        <SidebarContent className="px-2 group-data-[collapsible=icon]:px-0">
-          <GrupoMenu titulo="Menú principal" opciones={PRINCIPAL.filter(puedeVer)} actual={pathname} />
-          <GrupoModulos arbol={arbol} actual={pathname} sub={sub} />
-          <GrupoMenu titulo="Departamentos" opciones={DEPARTAMENTOS} actual={pathname} />
-          <GrupoMenu titulo="Administración" opciones={ADMINISTRACION.filter(puedeVer)} actual={pathname} />
-        </SidebarContent>
+        <Sidebar collapsible="icon">
+          <SidebarContent className="px-2 group-data-[collapsible=icon]:px-0">
+            <div className="px-2 pt-5 pb-2 group-data-[collapsible=icon]:px-0">
+              <Logo />
+            </div>
+            <GrupoMenu titulo="Menú principal" opciones={PRINCIPAL.filter(puedeVer)} actual={pathname} />
+            <GrupoModulos arbol={arbol} actual={pathname} sub={sub} />
+            <GrupoMenu titulo="Departamentos" opciones={DEPARTAMENTOS} actual={pathname} />
+            <GrupoMenu titulo="Administración" opciones={ADMINISTRACION.filter(puedeVer)} actual={pathname} />
+          </SidebarContent>
 
-        <SidebarFooter className="border-t border-sidebar-border p-3">
-          <MenuUsuario salir={salir} />
-        </SidebarFooter>
+          <SidebarFooter className="border-t border-sidebar-border p-3">
+            <MenuUsuario salir={salir} />
+          </SidebarFooter>
 
-        {/* Franja en el borde del menú: clic para abrir/cerrar */}
-        <SidebarRail />
-      </Sidebar>
+          {/* Franja en el borde del menú: clic para abrir/cerrar */}
+          <SidebarRail />
+        </Sidebar>
 
       <SidebarInset className="bg-[#f4f3f1]">
         <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-white/85 px-4 backdrop-blur sm:px-6">

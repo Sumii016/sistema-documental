@@ -8,6 +8,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { api, ErrorApi } from '@/api';
 import { fechaHora } from '@/lib/formato';
 
+
+// Igual que PAPELERA_DIAS del backend (si lo cambias allá, cámbialo aquí también)
+const DIAS_PAPELERA = 30;
+
+function diasRestantes(eliminadoEn: string): number {
+  const pasaron = (Date.now() - new Date(eliminadoEn).getTime()) / (24 * 60 * 60 * 1000);
+  return Math.max(0, Math.ceil(DIAS_PAPELERA - pasaron));
+}
+
 interface CarpetaBorrada {
   id: string;
   nombre: string;
@@ -56,6 +65,9 @@ function Fila({ id, tipo, nombre, lugar, eliminadoEn, eliminadoPor, ocupado, alR
       <TableCell className="text-muted-foreground">
         {fechaHora(eliminadoEn)}
         {eliminadoPor && <div className="text-xs">por {eliminadoPor}</div>}
+        <div className={`text-xs ${diasRestantes(eliminadoEn) <= 5 ? 'font-medium text-red-600' : ''}`}>
+          Quedan {diasRestantes(eliminadoEn)} día(s) para restaurar
+        </div>
       </TableCell>
       <TableCell className="pr-4 text-right">
         <Button size="sm" variant="outline" disabled={ocupado} onClick={() => alRestaurar(tipo, id, nombre)}>
@@ -151,6 +163,7 @@ export default function Papelera() {
         <h1 className="font-display text-4xl font-bold">Papelera</h1>
         <p className="text-muted-foreground">
           Lo que los jefes mandaron a la papelera. Al restaurar una carpeta vuelve todo lo que se borró con ella.
+          Después de {DIAS_PAPELERA} días ya no se muestra aquí ni se puede restaurar (pero no se borra del sistema).
         </p>
       </div>
 

@@ -131,7 +131,7 @@ export class BuscarDocumentosDto extends Paginacion {
   @IsOptional()
   @Transform(limpiar)
   @IsString()
-  @Length(2, 100)
+  @Length(1, 100)
   q?: string;
 
   @ApiPropertyOptional({ format: 'uuid', description: 'Sin departamento = todos los míos' })

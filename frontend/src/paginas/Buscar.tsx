@@ -70,11 +70,6 @@ function aConsulta(b: Borrador): string {
   for (const f of FILTROS) {
     const valor = b[f].trim();
     if (!valor) continue;
-    if (f === 'q') {
-      const digitos = valor.replace(/[\s-]/g, '');
-      const soloDigitos = /^\d+$/.test(digitos);
-      if (soloDigitos ? digitos.length < 3 : valor.length < 2) continue;
-    }
     q.set(f, valor);
   }
   return q.toString();
@@ -191,8 +186,8 @@ export default function Buscar() {
                 )}
               </div>
               <p id="b-q-ayuda" className="text-xs text-muted-foreground">
-                Los resultados aparecen mientras escribes. Con los <strong>últimos 3 o 4 dígitos</strong> del número o
-                del RTN es suficiente.
+                Los resultados aparecen mientras escribes: busca en el número, RTN, nombre, archivo, código de cliente,
+                vendedor y orden de compra.
               </p>
             </div>
             <div className="grid gap-2">

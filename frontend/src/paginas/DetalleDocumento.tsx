@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, Download, FileSpreadsheet, Pencil } from 'lucide-react';
+import { ArrowLeft, Download, FileSpreadsheet, Pencil, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -45,6 +45,7 @@ export default function DetalleDocumento() {
   const [estado, setEstado] = useState<Estado | null>(null);
   const [archivo, setArchivo] = useState<Archivo | null>(null);
   const [descargando, setDescargando] = useState(false);
+  const [imprimiendo, setImprimiendo] = useState(false);
   const [editando, setEditando] = useState(false);
 
   const cargando = estado?.id !== id;
@@ -104,11 +105,45 @@ export default function DetalleDocumento() {
     }
   }
 
+  /**
+   * Imprimir = descargar (decision de la empresa): solo con permiso de descarga, y queda en la
+   * actividad como DOCUMENTO_DESCARGADO, se pide el archivo por /descarga (que revisa el permiso
+   * en el backend) y se imprime desde un marco oculto y el visor de la pagina NO se imprime (print:hidden)
+   */
+  async function imprimir(d: Documento) {
+    setImprimiendo(true);
+    try {
+      const blob = await apiArchivo(`/documentos/${d.id}/descarga`);
+      const url = URL.createObjectURL(blob);
+      const marco = document.createElement('iframe');
+      marco.style.position = 'fixed';
+      marco.style.width = '0';
+      marco.style.height = '0';
+      marco.style.border = '0';
+      marco.src = url;
+      marco.onload = () => {
+        marco.contentWindow?.focus();
+        marco.contentWindow?.print();
+        // se limpia despues: el dialogo de impresion ya tiene su copia
+        setTimeout(() => {
+          marco.remove();
+          URL.revokeObjectURL(url);
+        }, 60_000);
+      };
+      document.body.appendChild(marco);
+    } catch {
+      toast.error('No se pudo preparar la impresión.');
+    } finally {
+      setImprimiendo(false);
+    }
+  }
+
   const puedeDescargar = doc ? Boolean(permisosEn(doc.departamentoId)?.puedeDescargar) : false;
   // corregir datos: quien puede subir en ese departamento (el backend lo vuelve a revisar)
   const puedeEditar = doc ? Boolean(permisosEn(doc.departamentoId)?.puedeSubir) : false;
   const archivoListo = archivo && archivo.id === docId ? archivo : null;
   const titulo = doc ? (doc.tipoCodigo === 'FAC' ? 'Factura' : doc.tipo) : '';
+  const esFacturaCliente = doc?.tipoCodigo === 'FAC';
 
   return (
     <div className="flex flex-col gap-6">
@@ -140,6 +175,12 @@ export default function DetalleDocumento() {
               Editar datos
             </Button>
           )}
+          {doc && puedeDescargar && visible && (
+            <Button size="lg" variant="outline" onClick={() => imprimir(doc)} disabled={imprimiendo}>
+              <Printer aria-hidden="true" />
+              {imprimiendo ? 'Preparando…' : 'Imprimir'}
+            </Button>
+          )}
           {doc && puedeDescargar && (
             <Button size="lg" onClick={() => descargar(doc)} disabled={descargando}>
               <Download aria-hidden="true" />
@@ -152,7 +193,7 @@ export default function DetalleDocumento() {
       {!cargando && estado?.error && (
         <Alert variant="destructive">
           <AlertDescription>
-            {estado.error} <Link to="/facturas" className="underline">Ir a facturas</Link>
+            {estado.error} <Link to="/buscar" className="underline">Ir a buscar documentos</Link>
           </AlertDescription>
         </Alert>
       )}
@@ -202,8 +243,17 @@ export default function DetalleDocumento() {
                     <dl className="grid gap-4 sm:grid-cols-2">
                       <Dato etiqueta="Número">{doc.numeroDocumento ?? '—'}</Dato>
                       <Dato etiqueta="RTN">{doc.rtn ?? '—'}</Dato>
-                      <Dato etiqueta="Cliente / proveedor">{doc.nombre ?? '—'}</Dato>
+                      <Dato etiqueta={esFacturaCliente ? 'Cliente' : 'Cliente / proveedor'}>{doc.nombre ?? '—'}</Dato>
                       <Dato etiqueta="Fecha del documento">{doc.fechaDocumento ? fecha(doc.fechaDocumento) : '—'}</Dato>
+                      {/* Facturas Cliente (o si ya tiene alguno de estos datos) */}
+                      {(esFacturaCliente || doc.codigoCliente || doc.vendedor || doc.tipoVenta || doc.ordenCompra) && (
+                        <>
+                          <Dato etiqueta="Código de cliente">{doc.codigoCliente ?? '—'}</Dato>
+                          <Dato etiqueta="Vendido por">{doc.vendedor ?? '—'}</Dato>
+                          <Dato etiqueta="Tipo de venta">{doc.tipoVenta ?? '—'}</Dato>
+                          <Dato etiqueta="Orden de compra">{doc.ordenCompra ?? '—'}</Dato>
+                        </>
+                      )}
                       <Dato etiqueta="Tipo">{doc.tipo}</Dato>
                       <Dato etiqueta="Departamento">
                         {doc.departamento}
@@ -229,7 +279,12 @@ export default function DetalleDocumento() {
 
             {usuario?.rol === 'ADMIN' && doc && (
               // key: al editar, el historial se vuelve a cargar y muestra el cambio
-              <Historial key={doc.numeroDocumento + doc.tipoCodigo + doc.rtn + doc.nombre + doc.fechaDocumento} entidad="documento" id={doc.id} />
+              <Historial
+                key={[doc.numeroDocumento, doc.tipoCodigo, doc.rtn, doc.nombre, doc.fechaDocumento, doc.codigoCliente,
+                  doc.vendedor, doc.tipoVenta, doc.ordenCompra, doc.carpeta].join('|')}
+                entidad="documento"
+                id={doc.id}
+              />
             )}
           </div>
         </div>

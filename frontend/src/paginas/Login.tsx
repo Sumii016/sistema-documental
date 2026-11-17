@@ -141,14 +141,14 @@ export default function Login() {
 
       {/* ================= Panel blanco: formulario ================= */}
       <section className="flex flex-1 flex-col px-6 py-10 sm:px-14 lg:py-14">
-        <div className="mx-auto flex w-full max-w-[380px] flex-1 flex-col justify-center gap-8">
+        <div className="m-auto flex w-full max-w-md flex-col gap-6">
           <img
-            src={logo}
-            alt="DIDEMO · Distribuidora de Motores S.A. — Honda"
-            className="h-[110px] w-full max-w-[320px] object-contain object-left"
+          src={logo}
+          alt="DIDEMO · Distribuidora de Motores S.A. — Honda"
+          className="mx-auto h-auto w-full max-w-[280px] object-contain"
           />
 
-          <div>
+          <div className="text-center">
             <h2 className="font-display text-3xl font-bold text-[#1f1f1f]">Iniciar sesión</h2>
             <p className="mt-1 text-[#5c5a57]">Ingresa con tu correo y la contraseña que te dio el administrador.</p>
           </div>

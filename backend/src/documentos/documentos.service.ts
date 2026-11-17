@@ -27,6 +27,8 @@ import { FORMATOS, MIME_XLS, MIME_XLSX, detectarTipoDocumento } from './tipos-ar
 export const FECHA_INICIO = '2026-01-01';
 const hoyHonduras = () => new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
+/** Días que un documento o carpeta se puede restaurar desde la papelera (luego se oculta, NO se borra) */
+const diasPapelera = () => Math.max(1, Number(process.env.PAPELERA_DIAS) || 30);
 // Zona horaria de la empresa: "este mes" y "por día" se cuentan con la hora de Honduras
 const ZONA = 'America/Tegucigalpa';
 // Primer instante del mes actual en Honduras (SQL)
@@ -195,21 +197,44 @@ export class DocumentosService {
       if (/^\d{14}$/.test(digitos)) {
         consulta.andWhere('d.rtn = :rtn', { rtn: digitos }); // RTN completo
       } else {
+        // busca el texto DENTRO de cualquier dato del documento (desde 1 letra o numero)
         consulta.andWhere(
           new Brackets((o) => {
             const parte = `%${escaparLike(q.toLowerCase())}%`;
-            o.where('d.numeroDocumento ILIKE :inicio', { inicio: `${escaparLike(q)}%` })
+            o
+              // datos del documento
+              .where('lower(d.numeroDocumento) LIKE :parte', { parte })
+              .orWhere('d.rtn LIKE :parte', { parte })
               .orWhere('lower(d.nombreTercero) LIKE :parte', { parte })
+              .orWhere('lower(d.nombreOriginal) LIKE :parte', { parte })
+              // facturas cliente
               .orWhere('lower(d.codigoCliente) LIKE :parte', { parte })
               .orWhere('lower(d.ordenCompra) LIKE :parte', { parte })
-              .orWhere('lower(d.nombreOriginal) LIKE :parte', { parte });
-            // Solo dígitos (3 a 13): también busca DENTRO del número (sin guiones) y del RTN.
-            // Así "4521" encuentra 000-002-01-00004521 y "0321" un RTN que termina en 0321.
-            if (/^\d{3,13}$/.test(digitos)) {
+              .orWhere('lower(d.vendedor) LIKE :parte', { parte })
+              .orWhere('lower(d.tipoVenta) LIKE :parte', { parte })
+              // donde esta y que es
+              .orWhere('lower(dep.nombre) LIKE :parte', { parte })
+              .orWhere('lower(c.nombre) LIKE :parte', { parte })
+              .orWhere('lower(t.nombre) LIKE :parte', { parte })
+              .orWhere(
+                'EXISTS (SELECT 1 FROM modulos m WHERE m.id = t.modulo_id AND lower(m.nombre) LIKE :parte)',
+                { parte },
+              )
+              // quien lo subio
+              .orWhere('lower(CAST(d.subidoPor AS text)) LIKE :parte', { parte })
+              // Fechas como se ven en pantalla (05/11/2026) y en formato 2026-11-05
+              .orWhere("to_char(d.fecha_documento, 'DD/MM/YYYY') LIKE :parte", { parte })
+              .orWhere("to_char(d.fecha_documento, 'YYYY-MM-DD') LIKE :parte", { parte })
+              .orWhere(
+                "to_char(d.subido_en AT TIME ZONE 'America/Tegucigalpa', 'DD/MM/YYYY') LIKE :parte",
+                { parte },
+              );
+            // Solo numeros: tambien dentro del numero SIN guiones ("0000450" encuentra 000-001-01-00004501)
+            if (/^\d+$/.test(digitos)) {
               o.orWhere(
                 "regexp_replace(coalesce(d.numero_documento, ''), '[^0-9]', '', 'g') LIKE :digitos",
                 { digitos: `%${digitos}%` },
-              ).orWhere('d.rtn LIKE :digitos');
+              );
             }
           }),
         );
@@ -393,6 +418,10 @@ export class DocumentosService {
   async restaurar(id: string): Promise<Documento> {
     const documento = await this.documentos.findOneBy({ id });
     if (!documento?.eliminadoEn) throw new NotFoundException('No está en la papelera');
+    const limite = Date.now() - diasPapelera() * 24 * 60 * 60 * 1000;
+    if (documento.eliminadoEn.getTime() < limite) {
+      throw new NotFoundException(`Ya pasaron ${diasPapelera()} días en la papelera: no se puede restaurar`);
+    }
     if (documento.carpetaId) {
       const carpeta = await this.carpetas.findOneBy({ id: documento.carpetaId });
       if (carpeta?.eliminadoEn) throw new ConflictException('Primero restaure su carpeta');
@@ -413,9 +442,10 @@ export class DocumentosService {
         WHERE d.eliminado_en IS NOT NULL
           AND (c.id IS NULL OR c.eliminado_en IS DISTINCT FROM d.eliminado_en)
           AND ($1::uuid IS NULL OR d.departamento_id = $1)
+          AND d.eliminado_en >= now() - make_interval(days => $2)
         ORDER BY d.eliminado_en DESC
         LIMIT 100`,
-      [departamentoId ?? null],
+      [departamentoId ?? null, diasPapelera()],
     );
     return filas.map((f) => ({
       id: f.id,

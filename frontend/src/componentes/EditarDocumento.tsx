@@ -17,7 +17,22 @@ interface Formulario {
   rtn: string;
   nombre: string;
   fechaDocumento: string;
+  codigoCliente: string;
+  vendedor: string;
+  tipoVenta: string;
+  ordenCompra: string;
 }
+
+// facturas cliente: estos datos siempre vienen en la factura (RTN y OC pueden faltar)
+const FACTURA_CLIENTE = 'FAC';
+const OBLIGATORIOS_FC: { campo: keyof Formulario; nombre: string }[] = [
+  { campo: 'numeroDocumento', nombre: 'número' },
+  { campo: 'fechaDocumento', nombre: 'fecha' },
+  { campo: 'codigoCliente', nombre: 'código de cliente' },
+  { campo: 'nombre', nombre: 'cliente' },
+  { campo: 'vendedor', nombre: 'vendido por' },
+  { campo: 'tipoVenta', nombre: 'tipo de venta' },
+];
 
 const ETIQUETAS: Record<keyof Formulario, string> = {
   tipo: 'Tipo',
@@ -25,6 +40,10 @@ const ETIQUETAS: Record<keyof Formulario, string> = {
   rtn: 'RTN',
   nombre: 'Cliente / proveedor',
   fechaDocumento: 'Fecha del documento',
+  codigoCliente: 'Código de cliente',
+  vendedor: 'Vendido por',
+  tipoVenta: 'Tipo de venta',
+  ordenCompra: 'Orden de compra',
 };
 
 function desde(d: Documento): Formulario {
@@ -34,11 +53,16 @@ function desde(d: Documento): Formulario {
     rtn: d.rtn ?? '',
     nombre: d.nombre ?? '',
     fechaDocumento: d.fechaDocumento ?? '',
+    codigoCliente: d.codigoCliente ?? '',
+    vendedor: d.vendedor ?? '',
+    tipoVenta: d.tipoVenta ?? '',
+    ordenCompra: d.ordenCompra ?? '',
   };
 }
 
 /**
- * corregir los datos de un documento ya guardado (tipo, numero, RTN, nombre, fecha)
+ * corregir los datos de un documento ya guardado (tipo, numero, RTN, nombre, fecha y, en
+ * Facturas Cliente, codigo de cliente, vendedor, tipo de venta y orden de compra)
  * va AL LADO del visor (no en una ventana encima), para comparar con el documento mientras se edita
  * Paso 1: el formulario. Paso 2: "¿Guardar estos cambios?" con lo de antes y lo de despues
  * El archivo NO se cambia: si se subio el archivo equivocado, el jefe lo manda a la papelera y se sube otra vez
@@ -60,7 +84,7 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar }: {
   }, []);
 
   const original = desde(doc);
-  // Solo se envian los campos que cambiaron
+  // solo se envian los campos que cambiaron
   const cambios = (Object.keys(ETIQUETAS) as (keyof Formulario)[]).filter(
     (c) => form[c].trim() !== original[c],
   );
@@ -73,9 +97,18 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar }: {
     alCerrar();
   }
 
+  const esFacturaCliente = form.tipo === FACTURA_CLIENTE;
+
   function revisar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (cambios.length === 0) return cerrar();
+    if (esFacturaCliente) {
+      const faltan = OBLIGATORIOS_FC.filter((o) => !form[o.campo].trim()).map((o) => o.nombre);
+      if (faltan.length > 0) {
+        toast.error(`Faltan datos obligatorios de la factura de cliente: ${faltan.join(', ')}.`);
+        return;
+      }
+    }
     setConfirmando(true);
   }
 
@@ -141,7 +174,7 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar }: {
               </div>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="e-nombre">Cliente / proveedor</Label>
+              <Label htmlFor="e-nombre">{esFacturaCliente ? 'Cliente' : 'Cliente / proveedor'}</Label>
               <Input id="e-nombre" value={form.nombre} minLength={2} maxLength={150}
                 onChange={(e) => cambiar('nombre', e.target.value)} />
             </div>
@@ -150,6 +183,32 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar }: {
               <Input id="e-fecha" type="date" max={hoy()} value={form.fechaDocumento}
                 onChange={(e) => cambiar('fechaDocumento', e.target.value)} />
             </div>
+
+            {/* Solo Facturas Cliente (o si ya tiene alguno de estos datos guardado) */}
+            {(esFacturaCliente || original.codigoCliente || original.vendedor || original.tipoVenta || original.ordenCompra) && (
+              <div className="grid gap-4 rounded-lg border border-dashed p-3">
+                <div className="grid gap-2">
+                  <Label htmlFor="e-codigo-cliente">Código de cliente</Label>
+                  <Input id="e-codigo-cliente" value={form.codigoCliente} maxLength={30}
+                    onChange={(e) => cambiar('codigoCliente', e.target.value)} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="e-vendedor">Vendido por</Label>
+                  <Input id="e-vendedor" value={form.vendedor} minLength={2} maxLength={100}
+                    onChange={(e) => cambiar('vendedor', e.target.value)} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="e-tipo-venta">Tipo de venta</Label>
+                  <Input id="e-tipo-venta" value={form.tipoVenta} minLength={2} maxLength={40} placeholder="Contado, crédito…"
+                    onChange={(e) => cambiar('tipoVenta', e.target.value)} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="e-orden-compra">Orden de compra</Label>
+                  <Input id="e-orden-compra" value={form.ordenCompra} maxLength={50} placeholder="Solo si la factura la trae"
+                    onChange={(e) => cambiar('ordenCompra', e.target.value)} />
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={cerrar}>Cancelar</Button>
