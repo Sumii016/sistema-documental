@@ -1,6 +1,7 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import session from 'express-session';
 import helmet from 'helmet';
@@ -13,7 +14,7 @@ import { registrarPeticiones } from './comun/registrar-peticiones.middleware';
 import { REDIS } from './redis/redis.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+    const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
   const logger = new Logger('Arranque');
 
@@ -23,6 +24,13 @@ async function bootstrap() {
   const swaggerHabilitado = config.get<boolean>('app.swagger') === true;
   const horasSesion = config.getOrThrow<number>('sesion.horas');
 
+  // detras del proxy HTTPS (Caddy) en el servidor: confiar SOLO en ese primer salto
+  // asi la cookie segura funciona y el limite de intentos usa la IP real de cada persona
+  // En desarrollo (sin proxy) queda apagado
+  if (process.env.CONFIAR_PROXY === 'true') {
+    app.set('trust proxy', 1);
+  }
+  
   // 0. Registro de peticiones
   app.use(registrarPeticiones);
 
