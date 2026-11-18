@@ -98,7 +98,7 @@ function DialogoUsuario({ usuario, esYo, cerrar, listo }: {
     setError(null);
     setEnviando(true);
     try {
-      if (editando) {
+            if (editando) {
         const cambios: { nombre?: string; rol?: Rol } = {};
         if (nombre.trim() !== usuario.nombre) cambios.nombre = nombre.trim();
         if (!esYo && rol !== usuario.rol) cambios.rol = rol;
@@ -111,9 +111,9 @@ function DialogoUsuario({ usuario, esYo, cerrar, listo }: {
           method: 'POST',
           body: JSON.stringify({ correo: correo.trim(), nombre: nombre.trim(), rol, contrasena }),
         });
-        toast.success(`Usuario ${correo.trim()} creado.`);
+        toast.success(`Usuario ${correo.trim()} creado. Para que vea documentos, agrégalo en Departamentos → Equipo.`);
       }
-      toast.success(`Usuario ${correo.trim()} creado. Para que vea documentos, agrégalo en Departamentos → Equipo.`);
+      listo(); // cierra el diálogo y recarga la lista
     } catch (err) {
       setError(mensaje(err, 'No se pudo guardar.'));
     } finally {

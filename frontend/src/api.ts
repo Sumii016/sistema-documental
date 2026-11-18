@@ -1,10 +1,11 @@
 // error con el codigo HTTP, para saber si fue 401, 403, etc.
+// error con el codigo HTTP, para saber si fue 401, 403, etc.
 export class ErrorApi extends Error {
-  constructor(
-    public estado: number,
-    mensaje: string,
-  ) {
+  readonly estado: number;
+
+  constructor(estado: number, mensaje: string) {
     super(mensaje);
+    this.estado = estado;
   }
 }
 

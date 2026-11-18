@@ -41,7 +41,7 @@ export const ETIQUETA_ACCION: Record<Accion, string> = {
 };
 
 // fondos claros con texto oscuro: se leen bien y se distinguen tambien por el texto
-export const COLOR_ACCION: Record<Accion, string> = {
+export const COLOR_ACCION: Partial<Record<Accion, string>> = {
     LOGIN_OK: 'bg-slate-100 text-slate-700',
     LOGIN_FALLIDO: 'bg-red-100 text-red-800',
     LOGOUT: 'bg-slate-100 text-slate-700',

@@ -1,5 +1,3 @@
-import Usuarios from "./paginas/Usuarios";
-
 export type Rol = 'ADMIN' | 'USUARIO';
 
 // lo mismo que devuelve el backend en /auth/login y auth/yo

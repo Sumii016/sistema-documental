@@ -11,7 +11,7 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <SesionProvider>
         <App />
-        <Toaster richColors position="top=right" />
+        <Toaster richColors position="top-right" />
       </SesionProvider>
     </BrowserRouter>
   </StrictMode>,

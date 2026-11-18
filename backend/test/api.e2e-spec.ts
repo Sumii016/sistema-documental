@@ -183,8 +183,8 @@ describe('API de punta a punta', () => {
         (todos.cuerpo as { id: string; nombre: string }[]).find((x) => x.nombre === 'General')
           ?.id ?? '';
 
-      // Una factura existente (las de prueba están en General, como documentos tipo FAC)
-      const f = await admin.pedir('GET', '/documentos/buscar?tipo=FAC&porPagina=1');
+       // La factura de prueba tiene que estar en General (B solo será miembro de General)
+      const f = await admin.pedir('GET', `/documentos/buscar?tipo=FAC&departamentoId=${idGeneral}&porPagina=1`);
       idFactura = f.cuerpo.datos[0]?.id ?? '';
     });
 
@@ -421,6 +421,115 @@ describe('API de punta a punta', () => {
       expect((await admin.pedir('POST', `/documentos/${idDoc}/restaurar`)).status).toBe(201);
       expect((await usuarioA.pedir('GET', `/documentos/${idDoc}`)).status).toBe(200);
     });
+
+    // ---------- Facturas Cliente (FAC): campos obligatorios también en el backend ----------
+
+    const pdfFac = Buffer.from(`%PDF-1.4\n% factura cliente e2e ${sufijo}\n%%EOF\n`);
+    const datosFac = {
+      departamentoId: '', // se pone en la prueba (idDepto aún no existe aquí)
+      tipo: 'FAC',
+      numeroDocumento: `000-001-01-${String(sufijo).slice(-8)}`,
+      fechaDocumento: '2026-11-05',
+      codigoCliente: '0000000000999',
+      nombre: 'Cliente Ficticio E2E',
+      vendedor: 'Vendedor Ficticio',
+      tipoVenta: 'contado',
+    };
+
+    it('una Factura Cliente sin vendedor se rechaza (400) aunque el navegador se salte la validación', async () => {
+      const { vendedor: _sinVendedor, ...incompleta } = { ...datosFac, departamentoId: idDepto };
+      const r = await usuarioA.subir('/documentos', incompleta, pdfFac, 'factura e2e.pdf');
+      expect(r.status).toBe(400);
+      expect(r.cuerpo.message).toContain('vendedor');
+    });
+
+    it('una Factura Cliente completa se guarda con sus datos', async () => {
+      const r = await usuarioA.subir('/documentos', { ...datosFac, departamentoId: idDepto }, pdfFac, 'factura e2e.pdf');
+      expect({ status: r.status, cuerpo: r.cuerpo }).toMatchObject({ status: 201 });
+      expect(r.cuerpo.tipoCodigo).toBe('FAC');
+      expect(r.cuerpo.codigoCliente).toBe('0000000000999');
+      expect(r.cuerpo.tipoVenta).toBe('CONTADO'); // se guarda en mayúsculas
+    });
+
+    it('cambiar un documento a Factura Cliente sin sus datos se rechaza (400)', async () => {
+      // idDoc no tiene código de cliente, vendedor ni tipo de venta
+      const r = await usuarioA.pedir('PATCH', `/documentos/${idDoc}`, { tipo: 'FAC' });
+      expect(r.status).toBe(400);
+    });
+
+    // ---------- Mover a carpeta ----------
+
+    it('mueve un documento a la raíz y de vuelta a su carpeta', async () => {
+      const raiz = await usuarioA.pedir('PATCH', `/documentos/${idDoc}/carpeta`, { carpetaId: null });
+      expect(raiz.status).toBe(200);
+      const lista = await usuarioA.pedir('GET', `/documentos?departamentoId=${idDepto}`);
+      expect(lista.cuerpo.datos.map((d: { id: string }) => d.id)).toContain(idDoc);
+
+      const deVuelta = await usuarioA.pedir('PATCH', `/documentos/${idDoc}/carpeta`, { carpetaId: idMes });
+      expect(deVuelta.status).toBe(200);
+    });
+
+    it('mover sin decir a dónde (cuerpo vacío) no lo manda a la raíz por accidente (400)', async () => {
+      expect((await usuarioA.pedir('PATCH', `/documentos/${idDoc}/carpeta`, {})).status).toBe(400);
+    });
+
+    it('no se puede mover a una carpeta que no existe o es de otro departamento (404)', async () => {
+      const r = await usuarioA.pedir('PATCH', `/documentos/${idDoc}/carpeta`, {
+        carpetaId: '00000000-0000-4000-8000-000000000000',
+      });
+      expect(r.status).toBe(404);
+    });
+
+    // ---------- Módulos ----------
+
+    it('cualquier usuario ve los módulos, pero solo ADMIN los crea (403)', async () => {
+      const r = await usuarioA.pedir('GET', '/tipos-documento/modulos');
+      expect(r.status).toBe(200);
+      expect(Array.isArray(r.cuerpo.modulos)).toBe(true);
+      expect((await usuarioA.pedir('POST', '/tipos-documento/modulos', { nombre: 'No debe crearse' })).status).toBe(403);
+    });
+  });
+
+    describe('mi contraseña', () => {
+    const usuarioC = new Cliente();
+    const otraSesionC = new Cliente(); // como si tuviera el sistema abierto en otro navegador
+    const correoC = `e2e-c-${sufijo}@prueba.local`;
+    const claveC = claveAleatoria();
+    const claveNueva = claveAleatoria();
+    let idC = '';
+
+    beforeAll(async () => {
+      const c = await admin.pedir('POST', '/usuarios', {
+        correo: correoC,
+        nombre: 'E2E Usuario C',
+        rol: 'USUARIO',
+        contrasena: claveC,
+      });
+      expect({ status: c.status, cuerpo: c.cuerpo }).toMatchObject({ status: 201 });
+      idC = c.cuerpo.id;
+      await usuarioC.login(correoC, claveC);
+      await otraSesionC.login(correoC, claveC);
+    });
+
+    afterAll(async () => {
+      if (idC) await admin.pedir('PATCH', `/usuarios/${idC}`, { activo: false });
+    });
+
+    it('con la contraseña actual equivocada da 400 (no 401) y no lo saca del sistema', async () => {
+      const r = await usuarioC.pedir('POST', '/auth/contrasena', { actual: 'no-es-la-actual-123', nueva: claveNueva });
+      expect(r.status).toBe(400);
+      expect((await usuarioC.pedir('GET', '/auth/yo')).status).toBe(200);
+    });
+
+    it('la cambia: sigue dentro, sus otras sesiones se cierran y solo sirve la nueva', async () => {
+      const r = await usuarioC.pedir('POST', '/auth/contrasena', { actual: claveC, nueva: claveNueva });
+      expect(r.status).toBe(204);
+
+      expect((await usuarioC.pedir('GET', '/auth/yo')).status).toBe(200); // esta sesión sigue
+      expect((await otraSesionC.pedir('GET', '/auth/yo')).status).toBe(401); // la otra se cerró
+      // No se prueba el login con la vieja/nueva aquí: el límite de intentos de login (429)
+      // ya se alcanza con los demás logins de esta corrida. Se verifica a mano en el navegador.
+    });
   });
 
   describe('rol ADMIN', () => {
@@ -469,7 +578,9 @@ describe('API de punta a punta', () => {
       expect(acciones).toContain('CARPETA_CREADA');
       expect(acciones).toContain('CARPETA_RESTAURADA');
       expect(acciones).toContain('DOCUMENTO_SUBIDO');
+      expect(acciones).toContain('CONTRASENA_CAMBIADA');
       expect(acciones).toContain('DOCUMENTO_DESCARGADO');
+      expect(acciones).toContain('DOCUMENTO_MOVIDO');
     });
   });
 });
