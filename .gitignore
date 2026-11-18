@@ -22,3 +22,7 @@ muestras/
 docs/
 
 frontend/public/pdfjs/
+
+respaldos/
+respaldos-ensayo/
+.env.ensayo

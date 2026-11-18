@@ -1,0 +1,31 @@
+# Web del SGD: sirve el frontend y pasa /api/* a la API, todo por HTTPS.
+# "tls internal": Caddy crea su propia autoridad de certificados (red interna).
+# Si TI tiene un certificado de la empresa, cambiar por:  tls /certs/sgd.crt /certs/sgd.key
+{$SGD_DOMINIO} {
+	tls internal
+	encode zstd gzip
+
+	# Archivos de hasta 20 MB (+ margen del formulario)
+	request_body {
+		max_size 25MB
+	}
+
+	# La API (sin el prefijo /api, igual que en desarrollo)
+	handle_path /api/* {
+		reverse_proxy api:3000
+	}
+
+	# El frontend (React): cualquier ruta desconocida carga index.html
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+}

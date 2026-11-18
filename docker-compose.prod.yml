@@ -1,0 +1,233 @@
+# Sistema de Gestión Documental — ambiente de pruebas / producción
+#
+# Ningún secreto vive en este archivo:
+#   - contraseñas  -> ./secrets/*.txt   (bash scripts/generar-secretos.sh)
+#   - configuración no sensible -> .env (copiar de .env.prod.example)
+#
+# Solo se publica el puerto web (HTTPS). La BD, Redis, el almacenamiento y la API
+# quedan en redes internas de Docker: nadie de la red llega a ellos directamente.
+#
+# Ver INSTALACION.md para el orden de los pasos.
+
+name: sgd
+
+services:
+  # ---------- Base de datos ----------
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, postgres_app_password]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      # Solo la PRIMERA vez (volumen vacío): esquema inicial + usuario docs_app
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/roles:/roles:ro
+    networks: [interna]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------- Sesiones y cola de lectura ----------
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    secrets: [redis_password]
+    command:
+      [
+        "sh",
+        "-c",
+        'exec redis-server --requirepass "$$(cat /run/secrets/redis_password)" --appendonly yes',
+      ]
+    volumes:
+      - redis_data:/data
+    networks: [interna]
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'redis-cli -a "$$(cat /run/secrets/redis_password)" --no-auth-warning ping | grep PONG',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------- Almacenamiento de archivos (S3) ----------
+  storage:
+    # Fork comunitario de MinIO (el oficial ya no publica imágenes). Versión FIJA, nunca "latest".
+    image: ${STORAGE_IMAGE}
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password
+    secrets: [minio_root_user, minio_root_password]
+    volumes:
+      - storage_data:/data
+    networks: [interna]
+
+  # Corre una vez al arrancar y termina: bucket, versionado, usuario docs-app y su política.
+  # Se puede repetir sin problema (no borra nada).
+  storage-init:
+    image: ${STORAGE_IMAGE}
+    restart: "no"
+    depends_on: [storage]
+    entrypoint: ["/bin/sh", "/deploy/storage-init.sh"]
+    secrets: [minio_root_user, minio_root_password, storage_app_access_key, storage_app_secret_key]
+    volumes:
+      - ./deploy/storage-init.sh:/deploy/storage-init.sh:ro
+      - ./storage/politica-app.json:/deploy/politica-app.json:ro
+    networks: [interna]
+
+  # ---------- API (NestJS) ----------
+  api:
+    build: ./backend
+    image: sgd-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: docs_app
+      DB_PASSWORD_FILE: /run/secrets/postgres_app_password
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+      STORAGE_ENDPOINT: http://storage:9000
+      STORAGE_PUBLIC_ENDPOINT: http://storage:9000
+      STORAGE_REGION: us-east-1
+      STORAGE_BUCKET: documentos
+      STORAGE_ACCESS_KEY_FILE: /run/secrets/storage_app_access_key
+      STORAGE_SECRET_KEY_FILE: /run/secrets/storage_app_secret_key
+      SESSION_SECRET_FILE: /run/secrets/session_secret
+      COOKIE_SEGURA: "true"
+      SWAGGER_HABILITADO: "false"
+      FRONTEND_ORIGIN: ${SGD_URL}
+      # Va detrás del proxy HTTPS (web): necesario para la cookie segura y para el límite de intentos por persona
+      CONFIAR_PROXY: "true"
+      EMPRESA_RTN: ${EMPRESA_RTN:-}
+      PAPELERA_DIAS: ${PAPELERA_DIAS:-30}
+    # La API solo recibe SUS secretos (ni el admin de la BD ni el root del almacenamiento)
+    secrets:
+      [postgres_app_password, redis_password, storage_app_access_key, storage_app_secret_key, session_secret]
+    networks: [interna, borde]
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  # ---------- Web: frontend + HTTPS (Caddy) ----------
+  web:
+    build: ./frontend
+    image: sgd-web
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      SGD_DOMINIO: ${SGD_DOMINIO}
+    ports:
+      - "${PUERTO_HTTP:-80}:80"
+      - "${PUERTO_HTTPS:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificados (incluye la autoridad interna)
+      - caddy_config:/config
+    networks: [borde]
+
+  # ---------- Respaldos diarios ----------
+  respaldo-bd:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/deploy/respaldo-bd.sh"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      RESPALDO_DIAS: ${RESPALDO_DIAS:-30}
+    secrets: [postgres_password]
+    volumes:
+      - ./deploy/respaldo-bd.sh:/deploy/respaldo-bd.sh:ro
+      - ${RUTA_RESPALDOS}:/respaldos
+    networks: [interna]
+
+  respaldo-archivos:
+    image: ${STORAGE_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "/deploy/respaldo-archivos.sh"]
+    # Usa la cuenta docs-app: puede leer, no puede borrar
+    secrets: [storage_app_access_key, storage_app_secret_key]
+    volumes:
+      - ./deploy/respaldo-archivos.sh:/deploy/respaldo-archivos.sh:ro
+      - ${RUTA_RESPALDOS}:/respaldos
+    networks: [interna]
+
+  # ---------- Herramientas (solo cuando se piden) ----------
+  # Migraciones y crear usuarios. Es la ÚNICA pieza con la contraseña del admin de la BD.
+  #   docker compose -f docker-compose.prod.yml run --rm herramientas <comando>
+  herramientas:
+    build: ./backend
+    image: sgd-api
+    profiles: [herramientas]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB}
+      DB_ADMIN_USER: ${POSTGRES_USER}
+      DB_ADMIN_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    networks: [interna]
+    stdin_open: true
+    tty: true
+
+networks:
+  interna: # BD, Redis, almacenamiento, API, respaldos
+  borde: # solo web <-> API
+
+volumes:
+  pg_data:
+  redis_data:
+  storage_data:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password.txt
+  postgres_app_password:
+    file: ./secrets/postgres_app_password.txt
+  redis_password:
+    file: ./secrets/redis_password.txt
+  minio_root_user:
+    file: ./secrets/minio_root_user.txt
+  minio_root_password:
+    file: ./secrets/minio_root_password.txt
+  storage_app_access_key:
+    file: ./secrets/storage_app_access_key.txt
+  storage_app_secret_key:
+    file: ./secrets/storage_app_secret_key.txt
+  session_secret:
+    file: ./secrets/session_secret.txt
