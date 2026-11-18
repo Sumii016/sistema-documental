@@ -44,6 +44,25 @@ function ultimosDias(n: number): string[] {
   });
 }
 
+/** facturas cliente (FAC): datos que siempre deben venir. El navegador se puede saltar, el backend no */
+const OBLIGATORIOS_FAC: Record<string, string> = {
+  numeroDocumento: 'número',
+  fechaDocumento: 'fecha',
+  codigoCliente: 'código de cliente',
+  nombreTercero: 'nombre del cliente',
+  vendedor: 'vendedor',
+  tipoVenta: 'tipo de venta',
+};
+
+function exigirDatosFacturaCliente(datos: Record<string, unknown>) {
+  const faltan = Object.keys(OBLIGATORIOS_FAC)
+  .filter((campo) => !datos[campo])
+  .map((campo) => OBLIGATORIOS_FAC[campo]);
+  if (faltan.length > 0) {
+    throw new BadRequestException(`Para Facturas Cliente falta: ${faltan.join(', ')}`);
+  } 
+}
+
 export interface DocumentoVista {
   id: string;
   nombreOriginal: string;
@@ -111,6 +130,17 @@ export class DocumentosService {
     }
 
     const tipoDoc = await this.tipoPorCodigo(dto.tipo ?? 'OTR');
+
+    if (tipoDoc.codigo === 'FAC') {
+      exigirDatosFacturaCliente({
+        numeroDocumento: dto.numeroDocumento,
+        fechaDocumento: dto.fechaDocumento,
+        codigoCliente: dto.codigoCliente,
+        nombreTercero: dto.nombre,
+        vendedor: dto.vendedor,
+        tipoVenta: dto.tipoVenta,
+      });
+    }
 
     // 4. Guardar: fila + archivo, todo o nada
     const id = randomUUID();
@@ -276,10 +306,19 @@ export class DocumentosService {
     if (dto.vendedor !== undefined) cambios.vendedor = dto.vendedor;
     if (dto.tipoVenta !== undefined) cambios.tipoVenta = dto.tipoVenta.toUpperCase();
     if (dto.ordenCompra !== undefined) cambios.ordenCompra = dto.ordenCompra;
-    if (dto.tipo !== undefined) cambios.tipoDocumentoId = (await this.tipoPorCodigo(dto.tipo)).id;
-    if (Object.keys(cambios).length === 0) {
-      throw new BadRequestException('Envíe al menos un campo: numeroDocumento, rtn, nombre, fechaDocumento o tipo');
+    let tipoFinal = documento.tipoDocumentoId;
+    if (dto.tipo !== undefined) {
+      tipoFinal = (await this.tipoPorCodigo(dto.tipo)).id;
+      cambios.tipoDocumentoId = tipoFinal;
     }
+    if (Object.keys(cambios).length === 0) {
+      throw new BadRequestException('Envie al menos un campo para actualizar');
+    }
+
+    // si queda como factura cliente, revisa como quedaria (lo que ya tenia + los cambios)
+    const tipo = await this.tipos.findOneBy({ id: tipoFinal });
+    if (tipo?.codigo === 'FAC') exigirDatosFacturaCliente({ ...documento, ...cambios });
+
     await this.documentos.update({ id: documento.id }, cambios);
     return this.vista(id);
   }
