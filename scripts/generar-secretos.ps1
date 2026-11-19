@@ -25,6 +25,7 @@ Generar "postgres_app_password"
 Generar "redis_password"
 Generar "minio_root_password"
 Generar "portainer_admin_password"
+generar "session_secret"
 # Credenciales de la aplicación para el almacenamiento (permisos solo sobre el bucket)
 Generar "storage_app_access_key" "docs-app"
 Generar "storage_app_secret_key"

@@ -161,6 +161,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       RESPALDO_DIAS: ${RESPALDO_DIAS:-30}
+      TZ: America/Tegucigalpa
     secrets: [postgres_password]
     volumes:
       - ./deploy/respaldo-bd.sh:/deploy/respaldo-bd.sh:ro

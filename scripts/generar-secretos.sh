@@ -22,6 +22,7 @@ generar postgres_app_password
 generar redis_password
 generar minio_root_password
 generar portainer_admin_password
+generar session_secret
 # Credenciales de la aplicación para el almacenamiento (permisos solo sobre el bucket)
 generar storage_app_secret_key
 if [ ! -f secrets/storage_app_access_key.txt ]; then
