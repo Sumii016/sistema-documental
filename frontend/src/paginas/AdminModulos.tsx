@@ -243,7 +243,7 @@ export default function AdminModulos() {
             return (
               <Card key={m.id} className={cn('gap-3', !m.activo && 'opacity-70')}>
                 <CardHeader className="flex flex-row items-center gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#fbeaeb] text-[#a3111c]">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-marca-suave text-marca-oscuro">
                     <Icono className="size-5" aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">

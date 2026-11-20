@@ -22,7 +22,7 @@ import {
 } from '@/lib/modulos';
 import { useSesion } from '@/sesion';
 import { NOMBRE_ROL, type MiDepartamento } from '@/tipos';
-import logo from '@/assets/logo-didemo.png';
+import logo from '@/assets/logo-blanco.png'; // versión blanca: va sobre el menú esmeralda
 import logoIcono from '@/assets/logo-icono.png';
 
 interface Opcion {
@@ -109,7 +109,7 @@ function GrupoMenu({ titulo, opciones, actual }: { titulo: string; opciones: Opc
   return (
     <SidebarGroup>
       {/* Títulos de grupo pequeños y en mayúsculas, como el bloque Sidebar 01 */}
-      <SidebarGroupLabel className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8a8782]">
+      <SidebarGroupLabel className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/50">
         {titulo}
       </SidebarGroupLabel>
       <SidebarGroupContent>
@@ -121,7 +121,7 @@ function GrupoMenu({ titulo, opciones, actual }: { titulo: string; opciones: Opc
                 tooltip={texto} // se ve al pasar el mouse cuando el menú está colapsado
                 // "/" (Inicio) solo se marca en "/" exacto; los demás también en sus subpáginas
                 isActive={actual === ruta || (ruta !== '/' && actual.startsWith(`${ruta}/`))}
-                // Activo: fondo rosado suave y texto rojo, con una rayita roja a la izquierda
+                // Activo: fondo menta translúcido y texto blanco, con una rayita menta a la izquierda
                 className={CLASE_BOTON}
               >
                 <NavLink to={ruta} end>
@@ -138,7 +138,7 @@ function GrupoMenu({ titulo, opciones, actual }: { titulo: string; opciones: Opc
 }
 
 const CLASE_BOTON =
-  'relative h-9 text-sm text-[#3d3b38] hover:bg-black/[0.04] data-[active=true]:bg-[#fbeaeb] data-[active=true]:font-semibold data-[active=true]:text-[#a3111c] data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-[3px] data-[active=true]:before:rounded-full data-[active=true]:before:bg-[#a3111c] group-data-[collapsible=icon]:before:hidden';
+  'relative h-9 rounded-lg text-sm text-white/75 transition-colors duration-200 hover:bg-white/10 hover:text-white data-[active=true]:bg-marca-acento/20 data-[active=true]:font-semibold data-[active=true]:text-white data-[active=true]:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--marca-acento)_25%,transparent)] data-[active=true]:before:absolute data-[active=true]:before:inset-y-1.5 data-[active=true]:before:left-0 data-[active=true]:before:w-[3px] data-[active=true]:before:rounded-full data-[active=true]:before:bg-marca-acento group-data-[collapsible=icon]:before:hidden';
 
 /**
  * Un módulo del menú. Con un solo submódulo: enlace directo.
@@ -172,7 +172,7 @@ function ModuloMenu({ m, actual, sub }: { m: ModuloArbol; actual: string; sub: s
             onClick={() => setAbierto((a) => !a)}
             aria-label={abierto ? `Ocultar submódulos de ${m.nombre}` : `Mostrar submódulos de ${m.nombre}`}
             aria-expanded={abierto}
-            className="text-muted-foreground"
+            className="text-white/60 hover:bg-white/10 hover:text-white"
           >
             <ChevronRight className={`transition-transform ${abierto ? 'rotate-90' : ''}`} aria-hidden="true" />
           </SidebarMenuAction>
@@ -183,7 +183,7 @@ function ModuloMenu({ m, actual, sub }: { m: ModuloArbol; actual: string; sub: s
                   <SidebarMenuSubButton
                     asChild
                     isActive={enEste && sub === t.codigo}
-                    className="data-[active=true]:bg-[#fbeaeb] data-[active=true]:font-semibold data-[active=true]:text-[#a3111c]"
+                    className="text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white data-[active=true]:bg-marca-acento/20 data-[active=true]:font-semibold data-[active=true]:text-white"
                   >
                     <Link to={rutaModulo(m.id, t.codigo)}>{t.nombre}</Link>
                   </SidebarMenuSubButton>
@@ -201,7 +201,7 @@ function GrupoModulos({ arbol, actual, sub }: { arbol: Arbol; actual: string; su
   if (arbol.modulos.length === 0 && arbol.sueltos.length === 0) return null;
   return (
     <SidebarGroup>
-      <SidebarGroupLabel className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8a8782]">
+      <SidebarGroupLabel className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/50">
         Módulos
       </SidebarGroupLabel>
       <SidebarGroupContent>
@@ -234,8 +234,8 @@ function Logo() {
       {/* Menú abierto: logo completo */}
       <img
         src={logo}
-        alt="DIDEMO · Distribuidora de Motores S.A. — Honda"
-        className="mx-auto h-auto w-full max-w-[210px] object-contain group-data-[collapsible=icon]:hidden"
+        alt="Sistema de Gestión Documental"
+        className="mx-auto h-auto w-full max-w-[190px] object-contain group-data-[collapsible=icon]:hidden"
       />
       {/* Menú colapsado: solo el ala de Honda */}
       <img
@@ -260,18 +260,18 @@ function MenuUsuario({ salir }: { salir: () => void }) {
             <SidebarMenuButton
               size="lg"
               tooltip={usuario.nombre}
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+              className="rounded-xl text-white hover:bg-white/10 hover:text-white data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
               <Avatar className="size-8 rounded-lg">
-                <AvatarFallback className="rounded-lg bg-primary text-xs font-semibold text-primary-foreground">
+                <AvatarFallback className="rounded-lg bg-marca-acento text-xs font-semibold text-marca-oscuro">
                   {iniciales(usuario.nombre)}
                 </AvatarFallback>
               </Avatar>
               <span className="grid flex-1 text-left leading-tight">
                 <span className="truncate text-sm font-semibold">{usuario.nombre}</span>
-                <span className="truncate text-xs text-muted-foreground">{NOMBRE_ROL[usuario.rol]}</span>
+                <span className="truncate text-xs text-white/60">{NOMBRE_ROL[usuario.rol]}</span>
               </span>
-              <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" aria-hidden="true" />
+              <ChevronsUpDown className="ml-auto size-4 text-white/60" aria-hidden="true" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent side={isMobile ? 'bottom' : 'right'} align="end" sideOffset={8} className="w-60">
@@ -349,7 +349,7 @@ function BusquedaRapida() {
         aria-label="Buscar documentos por número, RTN o nombre"
         placeholder="Buscar número, RTN o nombre…"
         maxLength={100}
-        className="h-9 bg-white pl-9"
+        className="h-9 rounded-full border-white/70 bg-white/70 pl-9 backdrop-blur"
         value={texto}
         onChange={(e) => setTexto(e.target.value)}
       />
@@ -388,14 +388,8 @@ export default function Plantilla() {
   const puedeVer = (o: Opcion) => o.visible !== false;
 
   // Herramientas generales
-  const PRINCIPAL: Opcion[] = [
+    const PRINCIPAL: Opcion[] = [
     { ruta: '/', texto: 'Inicio', icono: LayoutDashboard },
-    {
-      ruta: '/subir',
-      texto: 'Subir documento',
-      icono: Upload,
-      visible: departamentos.some((d) => d.puedeSubir),
-    },
   ];
 
   // Un acceso por cada departamento del usuario (ADMIN: todos)
@@ -425,7 +419,7 @@ export default function Plantilla() {
 
         <Sidebar collapsible="icon">
           <SidebarContent className="px-2 group-data-[collapsible=icon]:px-0">
-            <div className="px-2 pt-5 pb-2 group-data-[collapsible=icon]:px-0">
+            <div className="mx-2 mt-4 mb-2 border-b border-white/10 px-2 pt-1 pb-4 group-data-[collapsible=icon]:mx-0 group-data-[collapsible=icon]:px-0">
               <Logo />
             </div>
             <GrupoMenu titulo="Menú principal" opciones={PRINCIPAL.filter(puedeVer)} actual={pathname} />
@@ -434,7 +428,7 @@ export default function Plantilla() {
             <GrupoMenu titulo="Administración" opciones={ADMINISTRACION.filter(puedeVer)} actual={pathname} />
           </SidebarContent>
 
-          <SidebarFooter className="border-t border-sidebar-border p-3">
+          <SidebarFooter className="border-t border-white/10 p-3">
             <MenuUsuario salir={salir} />
           </SidebarFooter>
 
@@ -442,14 +436,11 @@ export default function Plantilla() {
           <SidebarRail />
         </Sidebar>
 
-      <SidebarInset className="bg-[#f4f3f1]">
-        <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-white/85 px-4 backdrop-blur sm:px-6">
+      <SidebarInset className="sgd-workspace bg-transparent">
+        <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b border-white/60 bg-white/55 px-4 shadow-[0_8px_24px_-18px_color-mix(in_srgb,var(--marca-oscuro)_35%,transparent)] backdrop-blur-xl sm:px-6">
           <SidebarTrigger aria-label="Mostrar u ocultar el menú" className="-ml-1" />
           <div aria-hidden="true" className="h-5 w-px bg-border" />
           <Migas migas={migasDe(pathname, sub, departamentos, arbol)} />
-          <div className="ml-auto w-full max-w-[180px] sm:max-w-xs">
-            <BusquedaRapida />
-          </div>
         </header>
 
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-4 sm:p-8">

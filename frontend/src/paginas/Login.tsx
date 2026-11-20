@@ -1,13 +1,28 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router';
-import { Eye, EyeOff, LockKeyhole } from 'lucide-react';
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  LockKeyhole,
+  Mail,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { ErrorApi } from '@/api';
 import { useSesion } from '@/sesion';
-import logo from '@/assets/logo-didemo.png';
+
+import AuroraBackground from '@/componentes/AuroraBackground';
+import logo from '@/assets/logo-blanco.png';
+
+import './LoginRojo.css';
+
+// ============================================
+// MENSAJES DE ERROR DEL BACKEND
+// ============================================
 
 function mensajeDeError(e: unknown): string {
   if (e instanceof ErrorApi) {
@@ -18,86 +33,64 @@ function mensajeDeError(e: unknown): string {
   return 'No se pudo conectar con el sistema. Inténtalo más tarde.';
 }
 
-// ============================================================
-// Ilustración: un documento que se escanea y se leen sus datos
-// (lo mismo que hace el sistema con el OCR). Sin texto ni datos reales:
-// solo rayas que imitan renglones.
-// ============================================================
+// ============================================
+// PANEL DERECHO
+// ============================================
 
-// Renglones que el sistema "reconoce": altura (top), largo (ancho) y cuándo se pintan (retraso).
-// El retraso coincide con el momento en que la luz del escáner pasa por esa altura.
-const DATOS = [
-  { nombre: 'Número', top: '22%', ancho: '62%', retraso: '0.2s' },
-  { nombre: 'RTN', top: '38%', ancho: '48%', retraso: '0.75s' },
-  { nombre: 'Nombre', top: '52%', ancho: '70%', retraso: '1.25s' },
-  { nombre: 'Fecha', top: '66%', ancho: '40%', retraso: '1.75s' },
+const CARACTERISTICAS = [
+  { icono: FolderOpen, titulo: 'Gestión documental', detalle: 'Centraliza y organiza tu información' },
+  { icono: Users, titulo: 'Acceso por roles', detalle: 'Permisos seguros y controlados' },
+  { icono: ShieldCheck, titulo: 'Información protegida', detalle: 'Resguardo y trazabilidad de documentos' },
 ];
 
-// Fuera del componente: no se vuelve a crear en cada render
-function DocumentoEscaneado() {
+function PanelInformativo() {
   return (
-    <div aria-hidden="true" className="relative mx-auto h-[300px] w-[230px] select-none">
-      {/* Documentos de atrás, flotando */}
-      <div className="absolute inset-0 -translate-x-8 translate-y-3 -rotate-[9deg] rounded-xl border border-white/20 bg-white/10 animate-flotar motion-reduce:animate-none" />
-      <div
-        className="absolute inset-0 translate-x-7 translate-y-1 rotate-[7deg] rounded-xl border border-white/20 bg-white/15 animate-flotar motion-reduce:animate-none"
-        style={{ animationDelay: '-3s' }}
-      />
+    <aside className="lr-info">
+      <img src={logo} alt="DIDEMO · Distribuidora de Motores S.A." className="lr-info-logo" />
 
-      {/* Documento del frente */}
-      <div className="absolute inset-0 overflow-hidden rounded-xl bg-white shadow-2xl">
-        {/* Encabezado */}
-        <div className="absolute left-[8%] top-[7%] h-3 w-10 rounded-sm bg-[#a3111c]" />
-        <div className="absolute right-[8%] top-[7%] h-2 w-16 rounded-full bg-[#e5e2dd]" />
+      <h2 className="lr-info-titulo">Sistema de Gestión Documental</h2>
+      <div className="lr-info-linea" aria-hidden="true" />
 
-        {/* "Texto" del documento */}
-        {DATOS.map((d) => (
-          <div key={d.nombre} className="absolute left-[8%] h-2 rounded-full bg-[#d6d2cc]" style={{ top: d.top, width: d.ancho }} />
+      <p className="lr-info-texto">
+        Organiza, gestiona y protege tus documentos en un solo lugar.
+      </p>
+
+      <ul className="lr-caracteristicas">
+        {CARACTERISTICAS.map(({ icono: Icono, titulo, detalle }) => (
+          <li key={titulo}>
+            <span className="lr-caracteristica-icono">
+              <Icono className="size-5" aria-hidden="true" />
+            </span>
+            <span>
+              <strong>{titulo}</strong>
+              <small>{detalle}</small>
+            </span>
+          </li>
         ))}
-        <div className="absolute left-[8%] top-[30%] h-1.5 w-[35%] rounded-full bg-[#ece9e4]" />
-        <div className="absolute left-[8%] top-[45%] h-1.5 w-[55%] rounded-full bg-[#ece9e4]" />
-        <div className="absolute left-[8%] top-[59%] h-1.5 w-[30%] rounded-full bg-[#ece9e4]" />
-
-        {/* "Tabla" */}
-        <div className="absolute inset-x-[8%] top-[77%] flex flex-col gap-2">
-          <div className="h-1.5 rounded-full bg-[#ece9e4]" />
-          <div className="h-1.5 w-[85%] rounded-full bg-[#ece9e4]" />
-          <div className="h-1.5 w-[70%] rounded-full bg-[#ece9e4]" />
-        </div>
-
-        {/* El renglón reconocido se pinta de coral cuando pasa la luz */}
-        {DATOS.map((d) => (
-          <div
-            key={d.nombre}
-            className="absolute left-[8%] h-2 origin-left rounded-full bg-[#e8453a] animate-resaltar motion-reduce:animate-none"
-            style={{ top: d.top, width: d.ancho, animationDelay: d.retraso }}
-          />
-        ))}
-
-        {/* Luz del escáner: baja de arriba hacia abajo */}
-        <div className="absolute inset-0 animate-escanear motion-reduce:hidden">
-          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-transparent to-[#ff6b5e]/25" />
-          <div className="absolute inset-x-0 bottom-0 h-0.5 bg-[#ff6b5e] shadow-[0_0_12px_2px_rgba(255,107,94,0.8)]" />
-        </div>
-      </div>
-
-    </div>
+      </ul>
+    </aside>
   );
 }
+
+// ============================================
+// LOGIN
+// ============================================
 
 export default function Login() {
   const { usuario, iniciar } = useSesion();
   const navegar = useNavigate();
+
   const [correo, setCorreo] = useState('');
   const [contrasena, setContrasena] = useState('');
   const [verContrasena, setVerContrasena] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
-  if (usuario) return <Navigate to="/" replace />;
-
+  // Autenticación original (no cambia)
   async function enviar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (enviando) return;
+
     setError(null);
     setEnviando(true);
     try {
@@ -112,113 +105,114 @@ export default function Login() {
     }
   }
 
+  if (usuario) return <Navigate to="/" replace />;
+
   return (
-    <main className="flex min-h-screen flex-col bg-white lg:flex-row">
-      {/* ================= Panel rojo (izquierda; arriba en celular) ================= */}
-      <section className="fondo-didemo relative isolate flex flex-col justify-between gap-10 overflow-hidden px-8 py-10 text-white animate-degradado motion-reduce:animate-none sm:px-14 lg:min-h-screen lg:w-[52%] lg:py-14">
-        {/* Resplandor detrás de la ilustración */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-1/2 -z-10 size-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(255,107,94,0.28),transparent)]"
-        />
+    <main className="login-rojo">
+      {/* Fondo aurora animado (mismo componente, colores rojos) */}
+      <AuroraBackground />
 
-        <p className="text-sm font-semibold uppercase tracking-[3px] text-white/70">Sistema documental</p>
+      {/* Figuras de cristal rojo que flotan detrás de la tarjeta */}
+      <div className="lr-figuras" aria-hidden="true">
+        <span className="lr-figura lr-figura--1" />
+        <span className="lr-figura lr-figura--2" />
+        <span className="lr-figura lr-figura--3" />
+        <span className="lr-figura lr-figura--4" />
+        <span className="lr-figura lr-figura--5" />
+        <span className="lr-figura lr-figura--6" />
+      </div>
 
-        {/* La ilustración se oculta en celular para no empujar el formulario hacia abajo */}
-        <div className="hidden lg:block">
-          <DocumentoEscaneado />
-        </div>
-
-        <div className="max-w-md">
-          <h1 className="font-display text-4xl font-bold italic leading-[1.02] sm:text-5xl">
-            Tus documentos en un solo lugar.
-          </h1>
-          <p className="mt-3 max-w-sm text-base leading-relaxed text-white/75 sm:text-lg">
-            Súbelos, búscalos en segundos y descárgalos de forma segura.
-          </p>
-        </div>
-      </section>
-
-      {/* ================= Panel blanco: formulario ================= */}
-      <section className="flex flex-1 flex-col px-6 py-10 sm:px-14 lg:py-14">
-        <div className="m-auto flex w-full max-w-md flex-col gap-6">
-          <img
-          src={logo}
-          alt="DIDEMO · Distribuidora de Motores S.A. — Honda"
-          className="mx-auto h-auto w-full max-w-[280px] object-contain"
-          />
-
-          <div className="text-center">
-            <h2 className="font-display text-3xl font-bold text-[#1f1f1f]">Iniciar sesión</h2>
-            <p className="mt-1 text-[#5c5a57]">Ingresa con tu correo y la contraseña que te dio el administrador.</p>
+      <div className="lr-contenedor">
+        {/* ================= Formulario ================= */}
+        <section className="lr-form">
+          {/* Logo en celular (el panel derecho se oculta) */}
+          <div className="lr-logo-movil">
+            <img src={logo} alt="DIDEMO · Distribuidora de Motores S.A." />
           </div>
 
-          <form onSubmit={enviar} className="flex flex-col gap-4">
+          <h1 className="lr-titulo">Bienvenido</h1>
+          <p className="lr-subtitulo">Inicia sesión en el Sistema de Gestión Documental</p>
+
+          <form onSubmit={enviar} className="lr-formulario">
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
 
-            <div className="grid gap-1.5">
-              <Label htmlFor="correo">Correo</Label>
-              <Input
+            {/* Correo (la etiqueta no se ve, pero el lector de pantalla la lee) */}
+            <div className="lr-campo">
+              <label htmlFor="correo" className="sr-only">Correo electrónico</label>
+              <Mail className="lr-campo-icono" aria-hidden="true" />
+              <input
                 id="correo"
                 type="email"
                 autoComplete="username"
                 required
-                placeholder="tucorreo@ejemplo.com"
-                className="h-11 bg-white"
+                autoFocus
+                placeholder="Correo electrónico"
                 value={correo}
                 onChange={(e) => setCorreo(e.target.value)}
+                disabled={enviando}
               />
             </div>
 
-            <div className="grid gap-1.5">
-              <Label htmlFor="contrasena">Contraseña</Label>
-              <div className="relative">
-                <Input
-                  id="contrasena"
-                  type={verContrasena ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  placeholder="Escribe tu contraseña"
-                  className="h-11 bg-white pr-11"
-                  value={contrasena}
-                  onChange={(e) => setContrasena(e.target.value)}
-                />
-                <button
-                  type="button"
-                  onClick={() => setVerContrasena((v) => !v)}
-                  aria-label={verContrasena ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                  aria-pressed={verContrasena}
-                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-md text-[#5c5a57] hover:text-[#1f1f1f] focus-visible:outline-2 focus-visible:outline-[#a3111c]"
-                >
-                  {verContrasena ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
-              </div>
+            {/* Contraseña */}
+            <div className="lr-campo">
+              <label htmlFor="contrasena" className="sr-only">Contraseña</label>
+              <LockKeyhole className="lr-campo-icono" aria-hidden="true" />
+              <input
+                id="contrasena"
+                type={verContrasena ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                placeholder="Contraseña"
+                value={contrasena}
+                onChange={(e) => setContrasena(e.target.value)}
+                disabled={enviando}
+                className="lr-campo-con-boton"
+              />
+              <button
+                type="button"
+                className="lr-ver"
+                onClick={() => setVerContrasena((v) => !v)}
+                aria-label={verContrasena ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                aria-pressed={verContrasena}
+              >
+                {verContrasena ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+              </button>
             </div>
 
-            <Button
-              type="submit"
-              className="mt-2 h-11 bg-[#a3111c] text-base text-white hover:bg-[#7a0d15]"
-              disabled={enviando}
-            >
-              {enviando ? 'Entrando…' : 'Entrar'}
-            </Button>
-
-            <p className="text-center text-sm text-[#5c5a57]">
-              ¿Olvidaste tu contraseña?{' '}
-              <span className="font-medium text-[#1f1f1f]">Pide al administrador que la restablezca.</span>
-            </p>
+            <button type="submit" className="lr-boton" disabled={enviando}>
+              {enviando ? (
+                <>
+                  <span className="lr-girando" aria-hidden="true" />
+                  Iniciando sesión…
+                </>
+              ) : (
+                <>
+                  Iniciar sesión
+                  <ArrowRight className="size-5" aria-hidden="true" />
+                </>
+              )}
+            </button>
           </form>
-        </div>
 
-        <p className="mt-10 flex items-center justify-center gap-2 text-center text-xs text-[#5c5a57]">
-          <LockKeyhole className="size-3.5" aria-hidden="true" />
-          Acceso solo con usuario autorizado · Cada acción queda registrada
-        </p>
-      </section>
+          <div className="lr-pie">
+            <span aria-hidden="true" />
+            <p>
+              <ShieldCheck className="size-5" aria-hidden="true" />
+              Acceso seguro y controlado
+            </p>
+            <span aria-hidden="true" />
+          </div>
+
+          <p className="lr-ayuda">¿Olvidaste tu contraseña? Solicita ayuda al administrador.</p>
+        </section>
+
+        {/* ================= Panel derecho ================= */}
+        <PanelInformativo />
+      </div>
     </main>
   );
 }

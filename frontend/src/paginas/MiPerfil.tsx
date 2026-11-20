@@ -177,7 +177,7 @@ export default function MiPerfil() {
             <CardContent className="flex flex-col gap-5 sm:flex-row sm:items-center">
               <span
                 aria-hidden="true"
-                className="grid size-16 shrink-0 place-items-center rounded-full bg-[#fbeaeb] font-display text-2xl font-bold text-[#a3111c]"
+                className="grid size-16 shrink-0 place-items-center rounded-full bg-marca-suave font-display text-2xl font-bold text-marca-oscuro"
               >
                 {iniciales(usuario.nombre)}
               </span>

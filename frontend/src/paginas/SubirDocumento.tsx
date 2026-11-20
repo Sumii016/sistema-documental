@@ -431,7 +431,7 @@ export default function SubirDocumento() {
               onDrop={alSoltar}
               className={cn(
                 'flex min-h-80 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed bg-white p-8 text-center transition-colors hover:border-primary',
-                arrastrando && 'border-primary bg-[#fbeaeb]',
+                arrastrando && 'border-primary bg-marca-suave',
               )}
             >
               <Upload className="size-10 text-primary" aria-hidden="true" />
@@ -444,7 +444,7 @@ export default function SubirDocumento() {
             <Card className="gap-0 overflow-hidden py-0">
               {/* Barra con el nombre del archivo */}
               <div className="flex items-center gap-3 border-b p-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-[#fbeaeb] text-primary">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-marca-suave text-primary">
                   {leyendo ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileText aria-hidden="true" />}
                 </div>
                 <div className="min-w-0 flex-1">

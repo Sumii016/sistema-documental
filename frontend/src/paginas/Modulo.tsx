@@ -203,7 +203,7 @@ function VistaModulo({ moduloId, codigo }: { moduloId: number | null; codigo: st
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-3 font-display text-4xl font-bold">
-            <span className="grid size-11 place-items-center rounded-xl bg-[#fbeaeb] text-[#a3111c]">
+            <span className="grid size-11 place-items-center rounded-xl bg-marca-suave text-marca-oscuro">
               <Icono className="size-6" aria-hidden="true" />
             </span>
             {nombre}
@@ -269,7 +269,7 @@ function VistaModulo({ moduloId, codigo }: { moduloId: number | null; codigo: st
               <Input id="m-hasta" type="date" min={borrador.desde || FECHA_INICIO} max={hoy()} value={borrador.hasta} onChange={(e) => cambiar('hasta', e.target.value)} />
             </div>
             <div className="flex gap-2 lg:col-start-5">
-              <Button type="submit" className="flex-1 bg-[#232323] hover:bg-black">
+              <Button type="submit" className="flex-1 bg-marca-oscuro hover:bg-black">
                 <Search aria-hidden="true" />
                 Buscar
               </Button>

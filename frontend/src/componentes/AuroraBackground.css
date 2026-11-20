@@ -1,0 +1,523 @@
+/* ============================================
+   SGD — AURORA GLASSMORPHISM
+   ============================================ */
+
+.sgd-aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+
+  background: var(--aurora-fondo);
+}
+
+/* Luces flotantes */
+
+.sgd-aurora__blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(65px);
+  opacity: 0.78;
+  will-change: transform;
+
+  animation: sgd-aurora-float
+    18s ease-in-out infinite alternate;
+}
+
+.sgd-aurora__blob--one {
+  width: 65vw;
+  height: 65vw;
+  min-width: 430px;
+  min-height: 430px;
+
+  top: -35%;
+  left: -20%;
+
+  background: var(--aurora-1);
+  animation-duration: 21s;
+}
+
+.sgd-aurora__blob--two {
+  width: 52vw;
+  height: 52vw;
+  min-width: 350px;
+  min-height: 350px;
+
+  top: -25%;
+  right: -15%;
+
+  background: var(--aurora-2);
+  animation-delay: -7s;
+  animation-duration: 25s;
+}
+
+.sgd-aurora__blob--three {
+  width: 55vw;
+  height: 55vw;
+  min-width: 400px;
+  min-height: 400px;
+
+  bottom: -45%;
+  left: 15%;
+
+  background: var(--aurora-3);
+  animation-delay: -11s;
+  animation-duration: 23s;
+}
+
+.sgd-aurora__blob--four {
+  width: 45vw;
+  height: 45vw;
+  min-width: 340px;
+  min-height: 340px;
+
+  right: -15%;
+  bottom: -35%;
+
+  background: var(--aurora-4);
+  animation-delay: -4s;
+  animation-duration: 19s;
+}
+
+.sgd-aurora__blob--five {
+  width: 42vw;
+  height: 42vw;
+  min-width: 300px;
+  min-height: 300px;
+
+  top: 25%;
+  left: 35%;
+
+  background: var(--marca-oscuro);
+  opacity: 0.24;
+  animation-delay: -14s;
+  animation-duration: 27s;
+}
+
+.sgd-aurora__grain {
+  position: absolute;
+  inset: 0;
+
+  background: radial-gradient(
+    circle at center,
+    transparent 30%,
+    rgba(255, 255, 255, 0.18) 100%
+  );
+}
+
+/* Movimiento de las luces */
+
+@keyframes sgd-aurora-float {
+  0% {
+    transform:
+      translate3d(-8%, -7%, 0)
+      scale(1);
+  }
+
+  35% {
+    transform:
+      translate3d(10%, 8%, 0)
+      scale(1.14);
+  }
+
+  70% {
+    transform:
+      translate3d(-5%, 13%, 0)
+      scale(0.95);
+  }
+
+  100% {
+    transform:
+      translate3d(12%, -8%, 0)
+      scale(1.2);
+  }
+}
+
+/* ============================================
+   PANEL DE CRISTAL
+   ============================================ */
+
+.sgd-login-glass {
+  position: relative;
+  overflow: hidden;
+
+  background: var(--vidrio-fondo); /* cristal blanco: se lee sobre la aurora oscura */
+
+  border: 1px solid rgba(255, 255, 255, 0.58);
+
+  border-radius: 30px;
+
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+
+  box-shadow:
+    0 30px 90px color-mix(in srgb, var(--marca-oscuro) 16%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+
+  animation: sgd-login-enter 800ms
+    cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.sgd-login-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.26),
+    transparent 45%,
+    rgba(255, 255, 255, 0.12)
+  );
+}
+
+/* Panel informativo derecho */
+
+.sgd-login-info {
+  position: relative;
+  overflow: hidden;
+
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--marca-oscuro) 85%, transparent),
+    color-mix(in srgb, var(--marca) 67%, transparent)
+  );
+
+  border: 1px solid rgba(255, 255, 255, 0.28);
+
+  border-radius: 24px;
+
+  box-shadow:
+    0 20px 50px color-mix(in srgb, var(--marca-oscuro) 18%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.sgd-login-info::after {
+  content: "";
+  position: absolute;
+
+  width: 290px;
+  height: 290px;
+
+  top: -130px;
+  right: -100px;
+
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+
+  box-shadow:
+    0 0 0 35px rgba(255, 255, 255, 0.035),
+    0 0 0 75px rgba(255, 255, 255, 0.025);
+
+  pointer-events: none;
+}
+
+/* Campos */
+
+.sgd-login-field {
+  width: 100%;
+  height: 50px;
+
+  border-radius: 13px;
+
+  background: rgba(255, 255, 255, 0.91);
+  border: 1px solid var(--marca-cristal);
+
+  box-shadow: 0 4px 15px color-mix(in srgb, var(--marca-oscuro) 6%, transparent);
+
+  color: var(--marca-oscuro);
+
+  transition:
+    border-color 200ms ease,
+    box-shadow 200ms ease,
+    background 200ms ease;
+}
+
+.sgd-login-field:focus {
+  outline: none;
+  background: #fff;
+  border-color: var(--marca);
+
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--marca) 16%, transparent),
+    0 4px 15px color-mix(in srgb, var(--marca-oscuro) 8%, transparent);
+}
+
+/* Botón */
+
+.sgd-login-button {
+  background: linear-gradient(
+    105deg,
+    var(--marca-oscuro),
+    var(--marca)
+  );
+
+  color: #fff;
+  border: none;
+  border-radius: 13px;
+
+  box-shadow: 0 10px 25px color-mix(in srgb, var(--marca-oscuro) 22%, transparent);
+
+  transition:
+    transform 200ms ease,
+    box-shadow 200ms ease,
+    filter 200ms ease;
+}
+
+.sgd-login-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+  box-shadow: 0 15px 30px color-mix(in srgb, var(--marca-oscuro) 28%, transparent);
+}
+
+.sgd-login-button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Animación de entrada */
+
+@keyframes sgd-login-enter {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Pantallas pequeñas */
+
+@media (max-width: 767px) {
+  .sgd-login-glass {
+    border-radius: 22px;
+  }
+
+  .sgd-aurora__blob {
+    filter: blur(55px);
+  }
+}
+
+/* Accesibilidad */
+
+@media (prefers-reduced-motion: reduce) {
+  .sgd-aurora__blob,
+  .sgd-login-glass {
+    animation: none;
+    will-change: auto;
+  }
+
+  .sgd-login-button {
+    transition: none;
+  }
+}
+
+/* ============================================
+   DIDEMO SOFT SILVER — LOGIN
+   Rojo rubí #C90018 · Gris acero #353A40
+   Plata clara #EDF0F3 · Gris nube #D8DEE5 · Blanco
+   GLASSMORPHISM AURORA
+   (va al final: le gana a los estilos de arriba)
+   ============================================ */
+
+/* Variables exclusivas del fondo Aurora */
+
+.sgd-aurora {
+  --aurora-1: #c90018;
+  --aurora-2: #353a40;
+  --aurora-3: #d8dee5;
+  --aurora-4: #edf0f3;
+  --aurora-5: #ffffff;
+
+  --aurora-fondo: linear-gradient(
+    135deg,
+    #ffffff 0%,
+    #edf0f3 37%,
+    #d8dee5 75%,
+    #ffffff 100%
+  );
+
+  background: var(--aurora-fondo);
+}
+
+/* ============================================
+   LUCES AURORA ANIMADAS
+   ============================================ */
+
+.sgd-aurora__blob {
+  filter: blur(80px);
+  opacity: 0.45;
+}
+
+.sgd-aurora__blob--one {
+  background: #c90018;
+  opacity: 0.14;
+}
+
+.sgd-aurora__blob--two {
+  background: #353a40;
+  opacity: 0.22;
+}
+
+.sgd-aurora__blob--three {
+  background: #d8dee5;
+  opacity: 0.95;
+}
+
+.sgd-aurora__blob--four {
+  background: #edf0f3;
+  opacity: 0.95;
+}
+
+.sgd-aurora__blob--five {
+  background: #353a40;
+  opacity: 0.10;
+}
+
+/* ============================================
+   CONTENEDOR PRINCIPAL DE CRISTAL
+   ============================================ */
+
+.sgd-login-glass {
+    background: rgba(255, 255, 255, 0.55);
+
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: 30px;
+
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+
+  box-shadow:
+    0 30px 85px rgba(53, 58, 64, 0.15),
+    inset 0 1px 0 rgba(255, 255, 255, 0.80);
+}
+
+/* ============================================
+   PANEL INFORMATIVO DERECHO
+   ============================================ */
+
+.sgd-login-info {
+  position: relative;
+  overflow: hidden;
+
+  background: linear-gradient(
+    145deg,
+    rgba(53, 58, 64, 0.97),
+    rgba(98, 107, 118, 0.95)
+  );
+
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 24px;
+
+  box-shadow:
+    0 20px 55px rgba(53, 58, 64, 0.20);
+}
+
+/* Luz roja decorativa */
+
+.sgd-login-info::before {
+  content: "";
+
+  position: absolute;
+  right: -100px;
+  bottom: -130px;
+
+  width: 320px;
+  height: 320px;
+
+  border-radius: 50%;
+
+  background: rgba(201, 0, 24, 0.22);
+  filter: blur(70px);
+
+  pointer-events: none;
+}
+
+/* ============================================
+   CAMPOS DEL FORMULARIO
+   ============================================ */
+
+.sgd-login-field {
+  width: 100%;
+  height: 50px;
+
+  background: rgba(255, 255, 255, 0.90);
+  color: #252a30;
+
+  border: 1px solid #d8dee5;
+  border-radius: 13px;
+
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.sgd-login-field:focus {
+  outline: none;
+
+  background: #ffffff;
+  border-color: #c90018;
+
+  box-shadow:
+    0 0 0 4px rgba(201, 0, 24, 0.09);
+}
+
+/* ============================================
+   BOTÓN INICIAR SESIÓN
+   ============================================ */
+
+.sgd-login-button {
+  background: linear-gradient(
+    105deg,
+    #c90018,
+    #a80016
+  );
+
+  color: #ffffff;
+  border: none;
+  border-radius: 13px;
+
+  box-shadow:
+    0 10px 24px rgba(201, 0, 24, 0.20);
+
+  transition:
+    background 200ms ease,
+    box-shadow 200ms ease,
+    transform 200ms ease;
+}
+
+.sgd-login-button:hover:not(:disabled) {
+  background: linear-gradient(
+    105deg,
+    #b50016,
+    #8f0013
+  );
+
+  box-shadow:
+    0 15px 30px rgba(201, 0, 24, 0.26);
+}
+
+.sgd-login-button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* ============================================
+   ACCESIBILIDAD
+   ============================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .sgd-aurora__blob,
+  .sgd-login-glass {
+    animation: none;
+  }
+}

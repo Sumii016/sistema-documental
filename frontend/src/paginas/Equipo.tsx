@@ -83,7 +83,7 @@ function Avatar({ nombre, apagado }: { nombre: string; apagado?: boolean }) {
     <span
       aria-hidden="true"
       className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${
-        apagado ? 'bg-muted text-muted-foreground' : 'bg-[#fbeaeb] text-[#a3111c]'
+        apagado ? 'bg-muted text-muted-foreground' : 'bg-marca-suave text-marca-oscuro'
       }`}
     >
       {iniciales(nombre)}
@@ -237,7 +237,7 @@ function DialogoSubmodulosDepartamento({ abierto, actuales, alCerrar, alGuardar 
                 <label key={t.id} className="flex cursor-pointer items-center gap-2 text-sm">
                   <input
                     type="checkbox"
-                    className="size-4 accent-[#a3111c]"
+                    className="size-4 accent-marca"
                     checked={elegidos.includes(t.id)}
                     onChange={(e) =>
                       setElegidos((x) => (e.target.checked ? [...x, t.id] : x.filter((id) => id !== t.id)))
@@ -668,7 +668,7 @@ export default function Equipo() {
           )}
 
           <DialogFooter className="flex-col gap-3 sm:flex-col">
-            <Button className="w-full bg-[#232323] hover:bg-black" onClick={() => cambiarDialogo(false)}>
+            <Button className="w-full bg-marca-oscuro hover:bg-black" onClick={() => cambiarDialogo(false)}>
               Listo
             </Button>
             <p className="text-center text-xs text-muted-foreground">

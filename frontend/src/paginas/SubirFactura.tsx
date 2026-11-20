@@ -183,7 +183,7 @@ export default function SubirFactura() {
             onDrop={alSoltar}
             className={cn(
               'flex cursor-pointer flex-col items-center gap-3 rounded-xl border-2 border-dashed bg-white p-8 text-center transition-colors hover:border-primary',
-              arrastrando && 'border-primary bg-[#fbeaeb]',
+              arrastrando && 'border-primary bg-[#ecfdf5]',
             )}
           >
             <Upload className="size-10 text-primary" aria-hidden="true" />
@@ -203,7 +203,7 @@ export default function SubirFactura() {
 
           {archivo && (
             <Card className="flex-row items-center gap-3 p-4">
-              <div className="flex size-12 shrink-0 items-center justify-center rounded-md bg-[#fbeaeb] text-primary">
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-md bg-[#ecfdf5] text-primary">
                 <FileText aria-hidden="true" />
               </div>
               <div className="min-w-0 flex-1">

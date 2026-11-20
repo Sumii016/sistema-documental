@@ -34,29 +34,31 @@ export function IconoArchivo({ mime }: { mime: string }) {
 /** Ícono del formato dentro de un cuadrito de color (estilo del bloque Table 01). */
 export function MosaicoArchivo({ mime }: { mime: string }) {
   let Icono: LucideIcon = FileText;
-  let color = 'bg-[#fbeaeb] text-[#a3111c]'; // PDF: rojo DIDEMO
+  let color = 'bg-marca-50 text-marca-800';
+
   if (esExcel(mime)) {
     Icono = FileSpreadsheet;
-    color = 'bg-emerald-50 text-emerald-700';
+    color = 'bg-emerald-50 text-emerald-700'; // Excel: verde de Excel
   } else if (mime.startsWith('image/')) {
     Icono = FileImage;
     color = 'bg-sky-50 text-sky-700';
   }
+
   return (
-    <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${color}`}>
-      <Icono className="size-[18px]" aria-hidden="true" />
+    <span className={`grid size-10 shrink-0 place-items-center rounded-xl border border-white/80 shadow-sm ${color}`}>
+      <Icono className="size-[19px]" aria-hidden="true" />
     </span>
   );
 }
 
 // Colores suaves para el círculo con iniciales. El mismo nombre siempre da el mismo color.
 const COLORES = [
-  'bg-amber-100 text-amber-800',
-  'bg-sky-100 text-sky-800',
-  'bg-emerald-100 text-emerald-800',
+  'bg-marca-100 text-marca-800',
+  'bg-marca-100 text-marca-800',
+  'bg-cyan-100 text-cyan-800',
+  'bg-slate-100 text-slate-700',
   'bg-violet-100 text-violet-800',
-  'bg-rose-100 text-rose-800',
-  'bg-teal-100 text-teal-800',
+  'bg-amber-100 text-amber-800',
 ];
 
 function iniciales(nombre: string): string {
@@ -148,7 +150,7 @@ export function Paginacion<T>({ pagina, cargando, nombre, alCambiar }: {
   const desde = pagina && pagina.total > 0 ? (pagina.pagina - 1) * pagina.porPagina + 1 : 0;
   const hasta = pagina ? desde + pagina.datos.length - 1 : 0;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3 text-sm text-muted-foreground">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-marca-100/70 bg-white/50 px-5 py-4 text-sm text-muted-foreground">
       <span>{pagina && pagina.total > 0 ? `Mostrando ${desde}–${hasta} de ${pagina.total} ${nombre}` : ' '}</span>
       <div className="flex items-center gap-2">
         <Button
@@ -280,7 +282,8 @@ export function AccionesDocumento({ d, alEliminar, alCambiar }: {
 /** Cuántas columnas tiene la tabla (para colSpan de "cargando" y "vacío"). */
 export const columnasDocumentos = (mostrarUbicacion?: boolean) => (mostrarUbicacion ? 6 : 5);
 
-const ENCABEZADO = 'text-xs font-semibold text-foreground';
+const ENCABEZADO =
+  'text-[11px] font-bold uppercase tracking-wider text-marca-900';
 
 /**
  * Encabezado de la tabla de documentos. Va SIEMPRE junto con FilaDocumento:
@@ -288,7 +291,7 @@ const ENCABEZADO = 'text-xs font-semibold text-foreground';
  */
 export function EncabezadoDocumentos({ mostrarUbicacion }: { mostrarUbicacion?: boolean }) {
   return (
-    <TableHeader>
+    <TableHeader className="sgd-table-header">
       <TableRow className="hover:bg-transparent">
         <TableHead className={`px-5 ${ENCABEZADO}`}>Documento</TableHead>
         <TableHead className={ENCABEZADO}>Persona o empresa</TableHead>
@@ -315,13 +318,13 @@ export function FilaDocumento({ d, mostrarUbicacion, alEliminar, alCambiar }: {
   alCambiar?: () => void; // después de mover
 }) {
   return (
-    <TableRow>
+    <TableRow className="sgd-table-row group">
       {/* Documento: número en negrita (o el nombre del archivo si no tiene), y debajo archivo · tipo */}
       <TableCell className="max-w-[320px] px-5 py-3">
         <Link to={`/documentos/${d.id}`} className="group flex min-w-0 items-center gap-3">
           <MosaicoArchivo mime={d.mimeType} />
           <span className="min-w-0">
-            <span className="block truncate font-semibold tabular-nums text-foreground group-hover:underline">
+            <span className="block truncate font-semibold tabular-nums text-slate-800 transition-colors group-hover:text-marca-800">
               {d.numeroDocumento ?? d.nombreOriginal}
             </span>
             <span className="block truncate text-xs text-muted-foreground" title={d.nombreOriginal}>
