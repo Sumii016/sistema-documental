@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/api';
 
@@ -33,12 +34,12 @@ interface Cargado {
 }
 
 /**
- * Diálogo para recorrer las carpetas de UN departamento y elegir una.
- * Lo usan "Carpeta" al subir (SelectorCarpeta) y "Mover a carpeta…".
- * carpetaId vacío = la raíz del departamento.
+ * Diálogo para recorrer las carpetas de un departamento y elegir una.
+ * Lo usan "Carpeta" al subir (SelectorCarpeta), "Mover a carpeta…" (documentos)
+ * y "Mover a…" (carpetas). carpetaId vacío = la raíz del departamento.
  */
 export default function ExploradorCarpetas({
-  abierto, alCerrar, departamentoId, inicio, titulo, descripcion, deshabilitar, ocupado, alElegir,
+  abierto, alCerrar, departamentoId, inicio, titulo, descripcion, deshabilitar, ocultar, departamentos, ocupado, alElegir,
 }: {
   abierto: boolean;
   alCerrar: () => void;
@@ -46,36 +47,50 @@ export default function ExploradorCarpetas({
   inicio: string; // carpeta donde empieza
   titulo: string;
   descripcion: string;
-  /** carpeta que no se puede elegir (por ejemplo, donde ya está el documento) */
+  /** carpeta que no se puede elegir (donde ya está lo que se mueve) */
   deshabilitar?: string;
+  /** carpeta que no se muestra (la que se está moviendo: no puede ir dentro de sí misma) */
+  ocultar?: string;
+  /** solo ADMIN: si viene, se puede cambiar de departamento */
+  departamentos?: { id: string; nombre: string }[];
   ocupado?: boolean;
-  alElegir: (carpetaId: string, ruta: string) => void;
+  alElegir: (carpetaId: string, ruta: string, departamentoId: string) => void;
 }) {
+  const [depto, setDepto] = useState(departamentoId);
   const [navegando, setNavegando] = useState(inicio);
   const [vista, setVista] = useState<Cargado | null>(null);
-  const clave = `${departamentoId}:${navegando}`;
+  const clave = `${depto}:${navegando}`;
 
-  // Cada vez que se abre, empieza en "inicio"
+  // Cada vez que se abre, empieza en "inicio" y en su departamento
   const [abiertoAntes, setAbiertoAntes] = useState(abierto);
   if (abierto !== abiertoAntes) {
     setAbiertoAntes(abierto);
-    if (abierto) setNavegando(inicio);
+    if (abierto) {
+      setDepto(departamentoId);
+      setNavegando(inicio);
+    }
   }
 
   useEffect(() => {
-    if (!abierto || !departamentoId) return;
+    if (!abierto || !depto) return;
     let vigente = true;
-    pedirContenido(departamentoId, navegando)
+    pedirContenido(depto, navegando)
       .then((c) => vigente && setVista({ clave, contenido: c }))
       .catch(() => vigente && setVista({ clave, contenido: null }));
     return () => {
       vigente = false;
     };
-  }, [abierto, clave, departamentoId, navegando]);
+  }, [abierto, clave, depto, navegando]);
 
   const cargando = vista?.clave !== clave;
   const contenido = cargando ? null : (vista?.contenido ?? null);
-  const esLaMisma = deshabilitar !== undefined && navegando === deshabilitar;
+  const carpetas = contenido?.carpetas.filter((c) => c.id !== ocultar) ?? [];
+  const esLaMisma = deshabilitar !== undefined && depto === departamentoId && navegando === deshabilitar;
+
+  function cambiarDepto(id: string) {
+    setDepto(id);
+    setNavegando(''); // en otro departamento se empieza en la raíz
+  }
 
   return (
     <Dialog open={abierto} onOpenChange={(a) => !a && !ocupado && alCerrar()}>
@@ -84,6 +99,22 @@ export default function ExploradorCarpetas({
           <DialogTitle>{titulo}</DialogTitle>
           <DialogDescription>{descripcion}</DialogDescription>
         </DialogHeader>
+
+        {/* Solo ADMIN: elegir departamento */}
+        {departamentos && departamentos.length > 1 && (
+          <Select value={depto} onValueChange={cambiarDepto} disabled={ocupado}>
+            <SelectTrigger className="w-full" aria-label="Departamento destino">
+              <SelectValue placeholder="Departamento" />
+            </SelectTrigger>
+            <SelectContent>
+              {departamentos.map((d) => (
+                <SelectItem key={d.id} value={d.id}>
+                  {d.nombre}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
 
         {/* Ruta: dónde estoy */}
         <nav aria-label="Ruta" className="flex flex-wrap items-center gap-1 text-sm">
@@ -120,12 +151,12 @@ export default function ExploradorCarpetas({
             </div>
           )}
           {!cargando && !contenido && <p className="p-4 text-sm text-destructive">No se pudo abrir la carpeta.</p>}
-          {contenido && contenido.carpetas.length === 0 && (
+          {contenido && carpetas.length === 0 && (
             <p className="p-4 text-center text-sm text-muted-foreground">No tiene subcarpetas.</p>
           )}
-          {contenido && contenido.carpetas.length > 0 && (
+          {carpetas.length > 0 && (
             <ul className="flex flex-col divide-y">
-              {contenido.carpetas.map((c) => (
+              {carpetas.map((c) => (
                 <li key={c.id}>
                   <button
                     type="button"
@@ -142,7 +173,7 @@ export default function ExploradorCarpetas({
           )}
         </div>
 
-        {esLaMisma && <p className="text-xs text-muted-foreground">El documento ya está aquí. Elige otra carpeta.</p>}
+        {esLaMisma && <p className="text-xs text-muted-foreground">Ya está aquí. Elige otra carpeta.</p>}
 
         <DialogFooter className="gap-2 sm:justify-between">
           <Button type="button" variant="outline" disabled={ocupado} onClick={alCerrar}>
@@ -151,7 +182,7 @@ export default function ExploradorCarpetas({
           <Button
             type="button"
             disabled={cargando || !contenido || esLaMisma || ocupado}
-            onClick={() => alElegir(navegando, contenido ? textoRuta(contenido.ruta) : '')}
+            onClick={() => alElegir(navegando, contenido ? textoRuta(contenido.ruta) : '', depto)}
           >
             {ocupado
               ? 'Guardando…'

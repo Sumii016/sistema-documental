@@ -18,6 +18,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Roles } from '../auth/roles.decorator';
+import type { UsuarioSesion } from '../auth/sesion-usuario';
+import { UsuarioActual } from '../auth/usuario-actual.decorator';
 import { ActualizarTipoDocumentoDto } from './dto/actualizar-tipo-documento.dto';
 import { CrearTipoDocumentoDto } from './dto/crear-tipo-documento.dto';
 import { ActualizarModuloDto, CrearModuloDto } from './dto/modulo.dto';
@@ -40,10 +42,13 @@ export class TiposDocumentoController {
   // ---------- Modulos ----------
 
   @Get('modulos')
-  @ApiOperation({ summary: 'Módulos con sus submódulos (para el menú)' })
+  @ApiOperation({
+    summary: 'Módulos con sus submódulos (para el menú)',
+    description: 'Solo los submódulos que la persona puede ver ("Otro" siempre). El ADMIN recibe todos.',
+  })
   @ApiOkResponse({ description: '{ modulos: [{ id, nombre, orden, activo, tipos: [...] }], sueltos: [...] }' })
-  arbol() {
-    return this.servicio.arbol();
+  arbol(@UsuarioActual() usuario: UsuarioSesion) {
+    return this.servicio.arbol(usuario);
   }
 
   @Post('modulos')

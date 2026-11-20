@@ -39,6 +39,27 @@ export function arbolActivo(a: Arbol): Arbol {
   };
 }
 
+/** "Otro": lo ven todos, no hace falta asignarlo */
+export const TIPO_PARA_TODOS = 'OTR';
+
+/**
+ * Solo los submódulos permitidos en un departamento (tipoIds de /departamentos/mios).
+ * null o undefined = sin filtrar (ADMIN). "Otro" queda siempre.
+ */
+export function arbolPermitido(a: Arbol, tipoIds: number[] | null | undefined): Arbol {
+  if (!tipoIds) return a;
+  const permitido = (t: Submodulo) => t.codigo === TIPO_PARA_TODOS || tipoIds.includes(t.id);
+  return {
+    modulos: a.modulos
+      .map((m) => ({ ...m, tipos: m.tipos.filter(permitido) }))
+      .filter((m) => m.tipos.length > 0),
+    sueltos: a.sueltos.filter(permitido),
+  };
+}
+
+/** Todos los submódulos del árbol, en una lista */
+export const todosLosTipos = (a: Arbol): Submodulo[] => [...a.modulos.flatMap((m) => m.tipos), ...a.sueltos];
+
 /** Página de un módulo; con `sub`, abierta en ese submódulo */
 export function rutaModulo(id: number, sub?: string): string {
   return `/modulo/${id}${sub ? `?sub=${encodeURIComponent(sub)}` : ''}`;

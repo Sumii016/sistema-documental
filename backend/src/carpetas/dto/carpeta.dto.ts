@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { IsOptional, IsString, IsUUID, Length, Matches, ValidateIf } from 'class-validator';
 
 const recortar = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -41,6 +41,27 @@ export class ContenidoCarpetaDto {
 
 export class PapeleraDto {
   @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  departamentoId?: string;
+}
+
+
+export class MoverCarpetaDto {
+  @ApiProperty({
+    format: 'uuid',
+    nullable: true,
+    description: 'Carpeta destino. null = la raíz del departamento destino.',
+  })
+  // hay que mandarlo siempre: un cuerpo vacío NO la mueve a la raíz por accidente
+  @ValidateIf((o: MoverCarpetaDto) => o.padreId !== null)
+  @IsUUID()
+  padreId!: string | null;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Solo ADMIN: otro departamento. Sin esto = el mismo departamento.',
+  })
   @IsOptional()
   @IsUUID()
   departamentoId?: string;

@@ -1,5 +1,7 @@
 import { 
+    BadRequestException,
     ConflictException, 
+    ForbiddenException,
     Injectable, 
     NotFoundException 
 } from '@nestjs/common';
@@ -102,6 +104,103 @@ export class CarpetasService{
                 throw e;
             }
         }
+
+        /**
+         * Mover una carpeta, con TODO lo que tiene adentro (subcarpetas y documentos, también los de la papelera):
+         *  - a otra carpeta o a la raíz del MISMO departamento: el jefe o ADMIN
+         *  - a OTRO departamento: solo ADMIN
+         * Al cambiar la carpeta de departamento, la base de datos cambia en cascada (ON UPDATE CASCADE)
+         * el departamento de sus subcarpetas y documentos: así nunca quedan mezclados.
+         */
+        async mover(id: string, padreId: string | null, departamentoId: string | undefined, usuario: UsuarioSesion) {
+            const carpeta = await this.buscarActiva(id);
+            await this.acceso.exigir(usuario, carpeta.departamentoId, 'administrar');
+
+            const deptoDestino = departamentoId ?? carpeta.departamentoId;
+            const cambiaDepartamento = deptoDestino !== carpeta.departamentoId;
+            if (cambiaDepartamento) {
+                if (usuario.rol !== 'ADMIN') {
+                    throw new ForbiddenException('Solo un administrador mueve carpetas a otro departamento');
+                }
+                if (!(await this.departamentos.findOneBy({ id: deptoDestino, activo: true }))) {
+                    throw new NotFoundException('No encontrado');
+                }
+            } else if ((carpeta.padreId ?? null) === padreId) {
+                throw new BadRequestException('La carpeta ya está ahí');
+            }
+
+            let destino: Carpeta | null = null;
+            if (padreId) {
+                destino = await this.buscarActiva(padreId); // 404 si no existe o está en la papelera
+                if (destino.departamentoId !== deptoDestino) throw new NotFoundException('No encontrado');
+
+                // ¿el destino está DENTRO de la carpeta? (ella misma o una de sus subcarpetas)
+                const dentro: unknown[] = await this.dataSource.query(
+                    `WITH RECURSIVE arriba AS (
+                       SELECT id, padre_id FROM carpetas WHERE id = $1
+                       UNION ALL
+                       SELECT c.id, c.padre_id FROM carpetas c JOIN arriba a ON c.id = a.padre_id
+                     )
+                     SELECT 1 FROM arriba WHERE id = $2`,
+                    [destino.id, carpeta.id],
+                );
+                if (dentro.length > 0) {
+                    throw new BadRequestException('No se puede mover una carpeta dentro de sí misma');
+                }
+            }
+
+            // Todo lo que va con ella (también lo que está en la papelera, para que se pueda restaurar)
+            const [cuenta] = (await this.dataSource.query(
+                `WITH RECURSIVE arbol AS (
+                   SELECT id FROM carpetas WHERE id = $1
+                   UNION ALL
+                   SELECT c.id FROM carpetas c JOIN arbol a ON c.padre_id = a.id
+                 )
+                 SELECT (SELECT count(*) FROM arbol)::int AS carpetas,
+                        (SELECT count(*) FROM documentos d
+                          WHERE d.carpeta_id IN (SELECT id FROM arbol) AND d.eliminado_en IS NULL)::int AS documentos,
+                        (SELECT count(*) FROM documentos d
+                          WHERE d.carpeta_id IN (SELECT id FROM arbol) AND d.eliminado_en IS NULL
+                            AND EXISTS (SELECT 1 FROM documentos o
+                                         WHERE o.departamento_id = $2 AND o.sha256 = d.sha256
+                                           AND o.eliminado_en IS NULL))::int AS repetidos,
+                        ARRAY(SELECT DISTINCT t.nombre FROM documentos d
+                                JOIN tipos_documento t ON t.id = d.tipo_documento_id
+                               WHERE d.carpeta_id IN (SELECT id FROM arbol) AND t.codigo <> 'OTR'
+                                 AND NOT EXISTS (SELECT 1 FROM departamento_tipos dt
+                                                  WHERE dt.departamento_id = $2
+                                                    AND dt.tipo_documento_id = t.id)) AS sin_asignar`,
+                [carpeta.id, deptoDestino],
+            )) as { carpetas: number; documentos: number; repetidos: number; sin_asignar: string[] }[];
+
+            // el mismo archivo no puede estar dos veces en un departamento
+            if (cambiaDepartamento && cuenta.repetidos > 0) {
+                throw new ConflictException(
+                    `${cuenta.repetidos} archivo(s) de esta carpeta ya están en el departamento destino`,
+                );
+            }
+
+            const origen = carpeta.padreId ? await this.carpetas.findOneBy({ id: carpeta.padreId }) : null;
+            try {
+                // un solo UPDATE: la base de datos arrastra subcarpetas y documentos (ON UPDATE CASCADE)
+                await this.carpetas.update({ id }, { padreId, departamentoId: deptoDestino });
+            } catch (e) {
+                if (esDuplicado(e)) throw new ConflictException(`${NOMBRE_REPETIDO} (en el destino)`);
+                throw e;
+            }
+            return {
+                carpeta: { ...carpeta, padreId, departamentoId: deptoDestino },
+                de: origen?.nombre ?? '(raíz)',
+                a: destino?.nombre ?? '(raíz)',
+                deDepartamento: carpeta.departamentoId,
+                aDepartamento: deptoDestino,
+                carpetas: cuenta.carpetas,
+                documentos: cuenta.documentos,
+                // submódulos que el departamento destino no tiene: su gente no verá esos documentos hasta asignarlos
+                submodulosSinAsignar: cambiaDepartamento ? cuenta.sin_asignar : [],
+            };
+        }
+
         /** 
          * manda a la papelera la carpeta, sus subcarpetas y sus documentos
          * todos con la misma fecha: asi se sabe que restaurar juntos

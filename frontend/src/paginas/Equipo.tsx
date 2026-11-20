@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, ChevronDown, Crown, Search, UserPlus, Users, UserX } from 'lucide-react';
+import { ArrowLeft, Blocks, ChevronDown, Crown, Search, UserPlus, Users, UserX } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, ErrorApi } from '@/api';
+import { arbolActivo, pedirArbol, type Arbol } from '@/lib/modulos';
 import { useSesion } from '@/sesion';
 
 // GET /departamentos/:id/miembros
@@ -32,6 +33,7 @@ interface Miembro {
   puedeSubir: boolean;
   puedeDescargar: boolean;
   puedeCrearCarpetas: boolean;
+  tipoIds: number[]; // submódulos que le asignó el jefe
 }
 type Permiso = 'esJefe' | 'puedeSubir' | 'puedeDescargar' | 'puedeCrearCarpetas';
 
@@ -41,9 +43,19 @@ interface Candidato {
   correo: string;
 }
 
+// GET /departamentos/:id/tipos: los submódulos que maneja el departamento
+interface TipoDelDepartamento {
+  id: number;
+  codigo: string;
+  nombre: string;
+  activo: boolean;
+  modulo: string | null;
+}
+
 interface Estado {
   clave: string;
   miembros: Miembro[] | null;
+  tipos: TipoDelDepartamento[];
   error: string | null;
 }
 
@@ -100,11 +112,150 @@ function Persona({ nombre, correo, esJefe, activo = true }: {
   );
 }
 
-/** "Subir · Descargar" o "Solo ver" */
+/** "Subir · Descargar · 2 submódulos" o "Solo ver · solo Otro" */
 function resumen(m: Miembro): string {
-  if (m.esJefe) return 'Jefe · todos los permisos';
+  if (m.esJefe) return 'Jefe · todos los permisos y submódulos';
   const activos = PERMISOS.filter((p) => m[p.campo]).map((p) => p.texto);
-  return activos.length ? activos.join(' · ') : 'Solo ver';
+  const n = m.tipoIds.length;
+  const submodulos = n === 0 ? 'solo Otro' : `${n} submódulo${n === 1 ? '' : 's'}`;
+  return [activos.length ? activos.join(' · ') : 'Solo ver', submodulos].join(' · ');
+}
+
+/** Agrupa submódulos por su módulo: [["Facturas", [...]], ["Sin módulo", [...]]] */
+function porModulo<T extends { modulo: string | null }>(tipos: T[]): [string, T[]][] {
+  const grupos = new Map<string, T[]>();
+  for (const t of tipos) {
+    const clave = t.modulo ?? 'Sin módulo';
+    grupos.set(clave, [...(grupos.get(clave) ?? []), t]);
+  }
+  return [...grupos];
+}
+
+/** Desplegable "Submódulos ▾": qué ve esta persona en el departamento ("Otro" lo ven todos) */
+function MenuSubmodulos({ m, tipos, ocupado, alCambiar }: {
+  m: Miembro;
+  tipos: TipoDelDepartamento[];
+  ocupado: boolean;
+  alCambiar: (m: Miembro, tipoIds: number[]) => void;
+}) {
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" disabled={ocupado} aria-label={`Submódulos de ${m.nombre}`}>
+          Submódulos
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-80 w-64 overflow-y-auto">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Qué documentos puede ver</DropdownMenuLabel>
+        {tipos.length === 0 && (
+          <p className="px-2 py-1.5 text-sm text-muted-foreground">
+            El administrador todavía no asignó submódulos a este departamento.
+          </p>
+        )}
+        {porModulo(tipos).map(([modulo, lista]) => (
+          <div key={modulo}>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-xs">{modulo}</DropdownMenuLabel>
+            {lista.map((t) => (
+              <DropdownMenuCheckboxItem
+                key={t.id}
+                checked={m.tipoIds.includes(t.id)}
+                onSelect={(e) => e.preventDefault()} // el menú queda abierto para marcar varios
+                onCheckedChange={(v) =>
+                  alCambiar(m, v === true ? [...m.tipoIds, t.id] : m.tipoIds.filter((x) => x !== t.id))
+                }
+              >
+                {t.nombre}
+              </DropdownMenuCheckboxItem>
+            ))}
+          </div>
+        ))}
+        <DropdownMenuSeparator />
+        <p className="px-2 py-1.5 text-xs text-muted-foreground">"Otro" lo ven todos.</p>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Solo ADMIN: elegir los submódulos que maneja el departamento */
+function DialogoSubmodulosDepartamento({ abierto, actuales, alCerrar, alGuardar }: {
+  abierto: boolean;
+  actuales: number[];
+  alCerrar: () => void;
+  alGuardar: (tipoIds: number[]) => Promise<void>;
+}) {
+  const [arbol, setArbol] = useState<Arbol | null>(null);
+  const [elegidos, setElegidos] = useState<number[]>(actuales);
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    pedirArbol()
+      .then((a) => vigente && setArbol(arbolActivo(a)))
+      .catch(() => vigente && setArbol({ modulos: [], sueltos: [] }));
+    return () => {
+      vigente = false;
+    };
+  }, []);
+
+  // "Otro" no se elige: lo ven todos
+  const grupos: [string, { id: number; nombre: string }[]][] = arbol
+    ? [
+        ...arbol.modulos.map((mo) => [mo.nombre, mo.tipos] as [string, { id: number; nombre: string }[]]),
+        ['Sin módulo', arbol.sueltos.filter((t) => t.codigo !== 'OTR')] as [string, { id: number; nombre: string }[]],
+      ].filter(([, lista]) => lista.length > 0)
+    : [];
+
+  async function guardar() {
+    setGuardando(true);
+    try {
+      await alGuardar(elegidos);
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <Dialog open={abierto} onOpenChange={(a) => !a && alCerrar()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Submódulos del departamento</DialogTitle>
+          <DialogDescription>
+            Lo que maneja este departamento. El jefe ve todos; a cada miembro, el jefe le elige cuáles. "Otro" lo ven
+            todos.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex max-h-80 flex-col gap-4 overflow-y-auto pr-1">
+          {!arbol && <Skeleton className="h-24 w-full" />}
+          {grupos.map(([modulo, lista]) => (
+            <fieldset key={modulo} className="flex flex-col gap-2">
+              <legend className="mb-1 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                {modulo}
+              </legend>
+              {lista.map((t) => (
+                <label key={t.id} className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[#a3111c]"
+                    checked={elegidos.includes(t.id)}
+                    onChange={(e) =>
+                      setElegidos((x) => (e.target.checked ? [...x, t.id] : x.filter((id) => id !== t.id)))
+                    }
+                  />
+                  {t.nombre}
+                </label>
+              ))}
+            </fieldset>
+          ))}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={alCerrar}>Cancelar</Button>
+          <Button onClick={guardar} disabled={guardando || !arbol}>{guardando ? 'Guardando…' : 'Guardar'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 /** Desplegable "Permisos ▾" con casillas (como el "edit ▾" del bloque). */
@@ -172,6 +323,7 @@ export default function Equipo() {
   const [agregando, setAgregando] = useState<string | null>(null); // id de la persona que se esta agregando
   const [quitar, setQuitar] = useState<Miembro | null>(null);
   const [guardando, setGuardando] = useState<string | null>(null); // id de la persona que se esta guardando
+  const [dialogoSubmodulos, setDialogoSubmodulos] = useState(false);
 
   const clave = `${departamentoId}:${version}`;
   const cargando = estado?.clave !== clave;
@@ -179,13 +331,16 @@ export default function Equipo() {
 
   useEffect(() => {
     let vigente = true;
-    api<Miembro[]>(`/departamentos/${departamentoId}/miembros`)
-      .then((miembros) => vigente && setEstado({ clave, miembros, error: null }))
+    Promise.all([
+      api<Miembro[]>(`/departamentos/${departamentoId}/miembros`),
+      api<TipoDelDepartamento[]>(`/departamentos/${departamentoId}/tipos`),
+    ])
+      .then(([miembros, tipos]) => vigente && setEstado({ clave, miembros, tipos, error: null }))
       .catch((e: unknown) => {
         const mensaje = e instanceof ErrorApi && e.estado === 403
           ? 'Solo el jefe del departamento o un administrador puede ver el equipo.'
           : 'No se pudo cargar el equipo.';
-        if (vigente) setEstado({ clave, miembros: null, error: mensaje });
+        if (vigente) setEstado({ clave, miembros: null, tipos: [], error: mensaje });
       });
     return () => {
       vigente = false;
@@ -224,6 +379,32 @@ export default function Equipo() {
     }
   }
 
+  async function cambiarSubmodulos(m: Miembro, tipoIds: number[]) {
+    setGuardando(m.usuarioId);
+    try {
+      await api(`/departamentos/${departamentoId}/miembros/${m.usuarioId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ tipoIds }),
+      });
+      recargar();
+    } catch (err) {
+      toast.error(err instanceof ErrorApi ? err.message : 'No se pudo guardar.');
+    } finally {
+      setGuardando(null);
+    }
+  }
+
+  async function guardarSubmodulosDepartamento(tipoIds: number[]) {
+    try {
+      await api(`/departamentos/${departamentoId}/tipos`, { method: 'PUT', body: JSON.stringify({ tipoIds }) });
+      toast.success('Submódulos del departamento guardados.');
+      setDialogoSubmodulos(false);
+      recargar();
+    } catch (err) {
+      toast.error(err instanceof ErrorApi ? err.message : 'No se pudo guardar.');
+    }
+  }
+
   async function agregar(c: Candidato) {
     setAgregando(c.id);
     try {
@@ -231,7 +412,7 @@ export default function Equipo() {
         method: 'POST',
         body: JSON.stringify({ usuarioId: c.id }),
       });
-      toast.success(`${c.nombre} agregado. Puede subir y descargar; no puede crear carpetas.`);
+      toast.success(`${c.nombre} agregado. Puede subir y descargar; por ahora solo ve "Otro": elige sus submódulos.`);
       setCandidatos((lista) => lista.filter((x) => x.id !== c.id)); // ya no es candidato
       recargar();
     } catch (err) {
@@ -264,6 +445,7 @@ export default function Equipo() {
   // Un jefe no puede cambiar a otro jefe ni a si mismo; el ADMIN puede todo
   const editable = (m: Miembro) => esAdmin || !m.esJefe;
   const miembros = cargando ? null : (estado?.miembros ?? null);
+  const tiposDepartamento = estado?.tipos ?? [];
   const buscando = busqueda.trim().length >= 2;
 
   return (
@@ -279,7 +461,8 @@ export default function Equipo() {
           </Button>
           <h1 className="font-display text-4xl font-bold">Equipo {departamento ? `· ${departamento.nombre}` : ''}</h1>
           <p className="text-muted-foreground">
-            Todos pueden ver y buscar. Aquí decides quién puede subir, descargar y crear carpetas.
+            Aquí decides quién puede subir, descargar y crear carpetas, y qué submódulos ve cada persona. "Otro" lo ven
+            todos.
           </p>
         </div>
         {!estado?.error && (
@@ -294,6 +477,28 @@ export default function Equipo() {
         <Alert variant="destructive">
           <AlertDescription>{estado.error}</AlertDescription>
         </Alert>
+      )}
+
+      {/* ---- Submódulos del departamento ---- */}
+      {!estado?.error && !cargando && (
+        <Card className="flex-row flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <Blocks className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-semibold">Submódulos del departamento</p>
+              <p className="text-sm text-muted-foreground">
+                {tiposDepartamento.length === 0
+                  ? 'Ninguno todavía: por ahora el equipo solo ve "Otro".'
+                  : tiposDepartamento.map((t) => t.nombre).join(' · ')}
+              </p>
+            </div>
+          </div>
+          {esAdmin && (
+            <Button variant="outline" onClick={() => setDialogoSubmodulos(true)}>
+              Elegir submódulos
+            </Button>
+          )}
+        </Card>
       )}
 
       {/* ---- Miembros ---- */}
@@ -351,6 +556,14 @@ export default function Equipo() {
                         ocupado={guardando === m.usuarioId}
                         alCambiar={cambiarPermiso}
                       />
+                      {!m.esJefe && (
+                        <MenuSubmodulos
+                          m={m}
+                          tipos={tiposDepartamento}
+                          ocupado={guardando === m.usuarioId}
+                          alCambiar={cambiarSubmodulos}
+                        />
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -370,9 +583,19 @@ export default function Equipo() {
       )}
 
       <p className="text-xs text-muted-foreground">
-        Los jefes tienen todos los permisos en su departamento. Solo un administrador nombra o quita jefes. Cada
-        cambio queda en el historial de actividad.
+        Los jefes tienen todos los permisos y ven todos los submódulos de su departamento. Solo un administrador nombra
+        o quita jefes y elige los submódulos del departamento. Cada cambio queda en el historial de actividad.
       </p>
+
+      {/* ---- Solo ADMIN: submódulos del departamento (se monta al abrir: empieza con lo guardado) ---- */}
+      {dialogoSubmodulos && (
+        <DialogoSubmodulosDepartamento
+          abierto
+          actuales={tiposDepartamento.map((t) => t.id)}
+          alCerrar={() => setDialogoSubmodulos(false)}
+          alGuardar={guardarSubmodulosDepartamento}
+        />
+      )}
 
       {/* ---- Diálogo "Agregar persona" (estilo del bloque Invite) ---- */}
       <Dialog open={dialogoAbierto} onOpenChange={cambiarDialogo}>

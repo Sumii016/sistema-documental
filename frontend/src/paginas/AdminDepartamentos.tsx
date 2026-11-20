@@ -149,7 +149,7 @@ export default function AdminDepartamentos() {
                         <DropdownMenuItem asChild>
                           <Link to={`/departamentos/${d.id}/equipo`}>
                             <Users aria-hidden="true" />
-                            Equipo y jefes
+                            Equipo, jefes y submódulos
                           </Link>
                         </DropdownMenuItem>
                         <DropdownMenuItem onSelect={() => abrir({ modo: 'renombrar', departamento: d })}>

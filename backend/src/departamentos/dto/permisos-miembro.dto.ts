@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsUUID } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsUUID, Min } from 'class-validator';
 
 // Lo que se puede cambiar de un miembro. Todo opcional: solo se cambia lo que se envía.
 export class PermisosMiembroDto {
@@ -22,6 +22,17 @@ export class PermisosMiembroDto {
   @IsOptional()
   @IsBoolean()
   puedeCrearCarpetas?: boolean;
+
+  @ApiPropertyOptional({
+    type: [Number],
+    description: 'Submódulos (ids de tipos de documento) que ve en este departamento. Reemplaza la lista anterior. Deben ser del departamento.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  tipoIds?: number[];
 }
 
 // agregar = a quien + los mismos permisos opcionales

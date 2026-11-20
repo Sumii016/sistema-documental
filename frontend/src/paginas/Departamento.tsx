@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ChevronRight, Folder, FolderPlus, MoreVertical, Pencil, Trash2, Upload, Users } from 'lucide-react';
+import { ChevronRight, Folder, FolderInput, FolderPlus, MoreVertical, Pencil, Trash2, Upload, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table';
+import ExploradorCarpetas from '@/componentes/ExploradorCarpetas';
 import {
   columnasDocumentos, EncabezadoDocumentos, FilaDocumento, FilasCargando, FilaVacia,
 } from '@/componentes/TablaDocumentos';
@@ -56,7 +57,7 @@ export default function Departamento() {
   const { id: departamentoId = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const carpetaId = params.get('carpeta') ?? '';
-  const { permisosEn } = useSesion();
+  const { usuario, departamentos, permisosEn } = useSesion();
   const permisos = permisosEn(departamentoId);
  
   const [version, setVersion] = useState(0); // al cambiar, se vuelve a cargar
@@ -65,6 +66,7 @@ export default function Departamento() {
   const [nombre, setNombre] = useState('');
   const [eliminar, setEliminar] = useState<DialogoEliminar | null>(null);
   const [trabajando, setTrabajando] = useState(false);
+  const [moviendo, setMoviendo] = useState<Tramo | null>(null); // carpeta que se esta moviendo
  
   const clave = `${departamentoId}:${carpetaId}:${version}`;
   const cargando = estado?.clave !== clave;
@@ -133,7 +135,39 @@ export default function Departamento() {
       setTrabajando(false);
     }
   }
- 
+
+  /** Mueve la carpeta (con todo lo de adentro) destino '' = la raiz de ese departamento */
+  async function moverCarpeta(destino: string, ruta: string, deptoDestino: string) {
+    if (!moviendo) return;
+    setTrabajando(true);
+    try {
+      const otroDepto = deptoDestino !== departamentoId;
+      const r = await api<{ carpetas: number; documentos: number; submodulosSinAsignar: string[] }>(
+        `/carpetas/${moviendo.id}/padre`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ padreId: destino || null, ...(otroDepto && { departamentoId: deptoDestino }) }),
+        },
+      );
+      const donde = otroDepto
+        ? (departamentos.find((d) => d.id === deptoDestino)?.nombre ?? 'el otro departamento')
+        : ruta || 'la raíz';
+      toast.success(`"${moviendo.nombre}" movida a ${donde}: ${r.carpetas} carpeta(s) y ${r.documentos} documento(s).`);
+      if (r.submodulosSinAsignar.length > 0) {
+        toast.warning(
+          `Ese departamento no tiene: ${r.submodulosSinAsignar.join(', ')}. Asígnalos en su Equipo para que su gente vea esos documentos.`,
+          { duration: 10000 },
+        );
+      }
+      setMoviendo(null);
+      recargar();
+    } catch (err) {
+      toast.error(err instanceof ErrorApi ? err.message : 'No se pudo mover.');
+    } finally {
+      setTrabajando(false);
+    }
+  }
+
   async function confirmarEliminar() {
     if (!eliminar) return;
     setTrabajando(true);
@@ -279,6 +313,10 @@ export default function Departamento() {
                           <Pencil aria-hidden="true" />
                           Renombrar
                         </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setMoviendo(c)}>
+                          <FolderInput aria-hidden="true" />
+                          Mover a…
+                        </DropdownMenuItem>
                         <DropdownMenuItem
                           variant="destructive"
                           onSelect={() => setEliminar({ tipo: 'carpeta', id: c.id, nombre: c.nombre })}
@@ -306,6 +344,21 @@ export default function Departamento() {
           </TableBody>
         </Table>
       </Card>
+
+      {/* ---- dialogo: mover carpeta (el ADMIN tambien puede elegir otro departamento) ---- */}
+      <ExploradorCarpetas
+        abierto={moviendo !== null}
+        alCerrar={() => setMoviendo(null)}
+        departamentoId={departamentoId}
+        inicio={carpetaId}
+        titulo={`Mover "${moviendo?.nombre ?? ''}"`}
+        descripcion="Se mueve con todo lo que tiene adentro: subcarpetas y documentos."
+        deshabilitar={carpetaId}
+        ocultar={moviendo?.id}
+        departamentos={usuario?.rol === 'ADMIN' ? departamentos : undefined}
+        ocupado={trabajando}
+        alElegir={moverCarpeta}
+      />
  
       {/* ---- dialogo: nueva carpeta / renombrar ---- */}
       <Dialog open={dialogoNombre !== null} onOpenChange={(abierto) => !abierto && setDialogoNombre(null)}>

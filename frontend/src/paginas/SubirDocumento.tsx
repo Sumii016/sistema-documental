@@ -20,7 +20,7 @@ import { api, ErrorApi } from '@/api';
 import { ACEPTADOS, esExcel, EXTENSIONES_ACEPTADAS, hoy, MAX_MB, tamano, tipoDeArchivo } from '@/lib/documentos';
 import { fecha } from '@/lib/formato';
 import { useSesion } from '@/sesion';
-import { arbolActivo, pedirArbol, type Arbol } from '@/lib/modulos';
+import { arbolActivo, arbolPermitido, pedirArbol, todosLosTipos, type Arbol } from '@/lib/modulos';
 import type { Documento } from '@/tipos';
 
 // Valor del selector de módulo para los tipos sin módulo (Contrato, Otro)
@@ -96,7 +96,7 @@ export default function SubirDocumento() {
   const permitidos = departamentos.filter((d) => d.puedeSubir);
 
   // valores iniciales: lo que viene en la URL (desde un módulo: ?tipo=FPR; desde una carpeta: ?departamento=&carpeta=)
-  const [arbol, setArbol] = useState<Arbol | null>(null);
+  const [arbolTodo, setArbolTodo] = useState<Arbol | null>(null); // lo que puedo ver en algún departamento
   const [moduloSel, setModuloSel] = useState(''); // id del módulo, o SUELTOS
   const [tipo, setTipo] = useState(() => params.get('tipo') ?? ''); // código del submódulo
   const [departamentoId, setDepartamentoId] = useState(
@@ -132,7 +132,7 @@ export default function SubirDocumento() {
       .then((a) => {
         if (!vigente) return;
         const activo = arbolActivo(a);
-        setArbol(activo);
+        setArbolTodo(activo);
         const t = params.get('tipo');
         if (t) {
           const m = activo.modulos.find((x) => x.tipos.some((y) => y.codigo === t));
@@ -141,13 +141,20 @@ export default function SubirDocumento() {
           else setTipo(''); // el tipo de la URL no existe o está inactivo
         }
       })
-      .catch(() => vigente && setArbol({ modulos: [], sueltos: [] }));
+      .catch(() => vigente && setArbolTodo({ modulos: [], sueltos: [] }));
     return () => {
       vigente = false;
     };
     // solo al abrir la página
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Solo los submódulos que tengo en el departamento elegido ("Otro" siempre)
+  const tiposDelDepartamento = permitidos.find((d) => d.id === departamentoId)?.tipoIds;
+  const arbol = useMemo(
+    () => (arbolTodo ? arbolPermitido(arbolTodo, tiposDelDepartamento) : null),
+    [arbolTodo, tiposDelDepartamento],
+  );
 
   const archivo = vista?.archivo ?? null;
   // copia para el visor de PDF (pdf.js puede "consumir" el original) solo cambia si cambia el archivo
@@ -490,6 +497,12 @@ export default function SubirDocumento() {
                   value={departamentoId}
                   onValueChange={(v) => {
                     setDepartamentoId(v);
+                    // si el submódulo elegido no existe en el otro departamento, se vuelve a elegir
+                    const nuevo = arbolTodo ? arbolPermitido(arbolTodo, permitidos.find((d) => d.id === v)?.tipoIds) : null;
+                    if (tipo && !(nuevo && todosLosTipos(nuevo).some((t) => t.codigo === tipo))) {
+                      setTipo('');
+                      setModuloSel('');
+                    }
                     // las carpetas son de cada departamento: al cambiarlo, se vuelve a elegir
                     setCarpetaId('');
                     setRutaCarpeta('');

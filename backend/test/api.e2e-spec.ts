@@ -172,6 +172,9 @@ describe('API de punta a punta', () => {
     let idDepto = '';
     let idGeneral = '';
     let idFactura = '';
+    let idFac = 0; // submódulo Facturas Cliente
+    let idFpr = 0; // submódulo Facturas Proveedores
+    let tiposGeneralAntes: number[] = []; // para dejar General como estaba
 
     beforeAll(async () => {
       const d = await admin.pedir('POST', '/departamentos', { nombre: `E2E Depto ${sufijo}` });
@@ -186,12 +189,21 @@ describe('API de punta a punta', () => {
        // La factura de prueba tiene que estar en General (B solo será miembro de General)
       const f = await admin.pedir('GET', `/documentos/buscar?tipo=FAC&departamentoId=${idGeneral}&porPagina=1`);
       idFactura = f.cuerpo.datos[0]?.id ?? '';
+
+      const tipos = (await admin.pedir('GET', '/tipos-documento')).cuerpo as { id: number; codigo: string }[];
+      idFac = tipos.find((t) => t.codigo === 'FAC')?.id ?? 0;
+      idFpr = tipos.find((t) => t.codigo === 'FPR')?.id ?? 0;
+      if (idGeneral) {
+        const g = await admin.pedir('GET', `/departamentos/${idGeneral}/tipos`);
+        tiposGeneralAntes = (g.cuerpo as { id: number }[]).map((t) => t.id);
+      }
     });
 
     afterAll(async () => {
       // Dejar todo como estaba: B sale de General y el departamento de prueba se desactiva
       if (idGeneral && idB)
         await admin.pedir('DELETE', `/departamentos/${idGeneral}/miembros/${idB}`);
+      if (idGeneral) await admin.pedir('PUT', `/departamentos/${idGeneral}/tipos`, { tipoIds: tiposGeneralAntes });
       if (idDepto) await admin.pedir('PATCH', `/departamentos/${idDepto}`, { activo: false });
     });
 
@@ -208,9 +220,15 @@ describe('API de punta a punta', () => {
     });
 
     it('miembro sin permiso de descarga: puede ver (200) pero no descargar (403)', async () => {
+      // B necesita el submódulo Facturas Cliente en General para ver la factura
+      const g = await admin.pedir('PUT', `/departamentos/${idGeneral}/tipos`, {
+        tipoIds: [...new Set([...tiposGeneralAntes, idFac])],
+      });
+      expect(g.status).toBe(200);
       const m = await admin.pedir('POST', `/departamentos/${idGeneral}/miembros`, {
         usuarioId: idB,
         puedeDescargar: false,
+        tipoIds: [idFac],
       });
       expect(m.status).toBe(201);
       if (!idFactura) return;
@@ -336,6 +354,75 @@ describe('API de punta a punta', () => {
       expect(dentro.status).toBe(200);
     });
 
+        // ---------- Mover carpetas ----------
+
+    let idArchivo = '';
+    const rutaDe = async (carpetaId: string) => {
+      const r = await usuarioA.pedir(
+        'GET',
+        `/carpetas/contenido?departamentoId=${idDepto}&carpetaId=${carpetaId}`,
+      );
+      return r.cuerpo.ruta.map((t: { nombre: string }) => t.nombre);
+    };
+
+    it('el jefe mueve una carpeta a otra y la regresa', async () => {
+      const a = await usuarioA.pedir('POST', '/carpetas', {
+        departamentoId: idDepto,
+        nombre: `E2E Archivo ${sufijo}`,
+      });
+      expect(a.status).toBe(201);
+      idArchivo = a.cuerpo.id;
+
+      const ida = await usuarioB.pedir('PATCH', `/carpetas/${idMes}/padre`, { padreId: idArchivo });
+      expect({ status: ida.status, cuerpo: ida.cuerpo }).toMatchObject({ status: 200 });
+      expect(ida.cuerpo.carpetas).toBe(1);
+      expect(await rutaDe(idMes)).toEqual([`E2E Archivo ${sufijo}`, 'Noviembre']);
+
+      const vuelta = await usuarioB.pedir('PATCH', `/carpetas/${idMes}/padre`, { padreId: idAnio });
+      expect(vuelta.status).toBe(200);
+      expect(await rutaDe(idMes)).toEqual(['2026', 'Noviembre']);
+    });
+
+    it('quien no es jefe no puede mover (403)', async () => {
+      const r = await usuarioA.pedir('PATCH', `/carpetas/${idMes}/padre`, { padreId: idArchivo });
+      expect(r.status).toBe(403);
+    });
+
+    it('no se mueve dentro de sí misma, de una subcarpeta, ni al mismo lugar (400)', async () => {
+      expect((await usuarioB.pedir('PATCH', `/carpetas/${idAnio}/padre`, { padreId: idAnio })).status).toBe(400);
+      expect((await usuarioB.pedir('PATCH', `/carpetas/${idAnio}/padre`, { padreId: idMes })).status).toBe(400);
+      expect((await usuarioB.pedir('PATCH', `/carpetas/${idMes}/padre`, { padreId: idAnio })).status).toBe(400);
+    });
+
+    it('el jefe no puede mover a otro departamento (403)', async () => {
+      const r = await usuarioB.pedir('PATCH', `/carpetas/${idArchivo}/padre`, {
+        padreId: null,
+        departamentoId: idGeneral,
+      });
+      expect(r.status).toBe(403);
+    });
+
+    it('ADMIN mueve una carpeta a otro departamento y la regresa', async () => {
+      const ida = await admin.pedir('PATCH', `/carpetas/${idArchivo}/padre`, {
+        padreId: null,
+        departamentoId: idGeneral,
+      });
+      expect({ status: ida.status, cuerpo: ida.cuerpo }).toMatchObject({ status: 200 });
+
+      // ya no está en el depto de prueba
+      const raiz = await usuarioA.pedir('GET', `/carpetas/contenido?departamentoId=${idDepto}`);
+      expect(raiz.cuerpo.carpetas.map((c: { id: string }) => c.id)).not.toContain(idArchivo);
+
+      const vuelta = await admin.pedir('PATCH', `/carpetas/${idArchivo}/padre`, {
+        padreId: null,
+        departamentoId: idDepto,
+      });
+      expect(vuelta.status).toBe(200);
+
+      // limpieza: el jefe la manda a la papelera
+      expect((await usuarioB.pedir('DELETE', `/carpetas/${idArchivo}`)).status).toBe(200);
+    });
+
     // ---------- Documentos (en la carpeta "Noviembre" del departamento de prueba) ----------
 
     let idDoc = '';
@@ -436,6 +523,45 @@ describe('API de punta a punta', () => {
       tipoVenta: 'contado',
     };
 
+    // ---------- Submódulos: el ADMIN los da al departamento, el jefe a cada miembro ----------
+
+    let idDocFac = '';
+
+    it('sin submódulos asignados, el miembro no puede subir a Facturas Cliente (403)', async () => {
+      const r = await usuarioA.subir('/documentos', { ...datosFac, departamentoId: idDepto }, pdfFac, 'factura e2e.pdf');
+      expect(r.status).toBe(403);
+    });
+
+    it('solo ADMIN elige los submódulos del departamento (403 para el jefe)', async () => {
+      expect((await usuarioB.pedir('PUT', `/departamentos/${idDepto}/tipos`, { tipoIds: [idFac] })).status).toBe(403);
+      const r = await admin.pedir('PUT', `/departamentos/${idDepto}/tipos`, { tipoIds: [idFac] });
+      expect(r.status).toBe(200);
+      expect(r.cuerpo.map((t: { codigo: string }) => t.codigo)).toEqual(['FAC']);
+    });
+
+    it('el jefe solo reparte submódulos de su departamento (400 con uno que no tiene)', async () => {
+      const r = await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, { tipoIds: [idFpr] });
+      expect(r.status).toBe(400);
+    });
+
+    it('el jefe le asigna un submódulo al miembro: aparece en "mios" y en su menú', async () => {
+      const r = await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, { tipoIds: [idFac] });
+      expect(r.status).toBe(200);
+      expect(r.cuerpo.tipoIds).toEqual([idFac]);
+
+      const mios = await usuarioA.pedir('GET', '/departamentos/mios');
+      expect(mios.cuerpo).toContainEqual(expect.objectContaining({ id: idDepto, tipoIds: [idFac] }));
+
+      const arbol = await usuarioA.pedir('GET', '/tipos-documento/modulos');
+      const codigos = [
+        ...arbol.cuerpo.modulos.flatMap((m: { tipos: { codigo: string }[] }) => m.tipos),
+        ...arbol.cuerpo.sueltos,
+      ].map((t: { codigo: string }) => t.codigo);
+      expect(codigos).toContain('FAC');
+      expect(codigos).toContain('OTR'); // "Otro" siempre
+      expect(codigos).not.toContain('FPR');
+    });
+
     it('una Factura Cliente sin vendedor se rechaza (400) aunque el navegador se salte la validación', async () => {
       const { vendedor: _sinVendedor, ...incompleta } = { ...datosFac, departamentoId: idDepto };
       const r = await usuarioA.subir('/documentos', incompleta, pdfFac, 'factura e2e.pdf');
@@ -449,12 +575,25 @@ describe('API de punta a punta', () => {
       expect(r.cuerpo.tipoCodigo).toBe('FAC');
       expect(r.cuerpo.codigoCliente).toBe('0000000000999');
       expect(r.cuerpo.tipoVenta).toBe('CONTADO'); // se guarda en mayúsculas
+      idDocFac = r.cuerpo.id;
     });
 
     it('cambiar un documento a Factura Cliente sin sus datos se rechaza (400)', async () => {
       // idDoc no tiene código de cliente, vendedor ni tipo de venta
       const r = await usuarioA.pedir('PATCH', `/documentos/${idDoc}`, { tipo: 'FAC' });
       expect(r.status).toBe(400);
+    });
+
+    it('si el jefe le quita el submódulo, ya no ve esos documentos (404) ni los encuentra', async () => {
+      const r = await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, { tipoIds: [] });
+      expect(r.status).toBe(200);
+
+      expect((await usuarioA.pedir('GET', `/documentos/${idDocFac}`)).status).toBe(404);
+      const busqueda = await usuarioA.pedir('GET', `/documentos/buscar?tipo=FAC&departamentoId=${idDepto}`);
+      expect(busqueda.cuerpo.total).toBe(0);
+
+      expect((await usuarioA.pedir('GET', `/documentos/${idDoc}`)).status).toBe(200); // "Otro" lo sigue viendo
+      expect((await usuarioB.pedir('GET', `/documentos/${idDocFac}`)).status).toBe(200); // el jefe ve todo su depto
     });
 
     // ---------- Mover a carpeta ----------
@@ -581,6 +720,7 @@ describe('API de punta a punta', () => {
       expect(acciones).toContain('CONTRASENA_CAMBIADA');
       expect(acciones).toContain('DOCUMENTO_DESCARGADO');
       expect(acciones).toContain('DOCUMENTO_MOVIDO');
+      expect(acciones).toContain('CARPETA_MOVIDA');
     });
   });
 });

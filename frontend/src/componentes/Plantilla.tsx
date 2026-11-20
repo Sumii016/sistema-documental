@@ -390,7 +390,6 @@ export default function Plantilla() {
   // Herramientas generales
   const PRINCIPAL: Opcion[] = [
     { ruta: '/', texto: 'Inicio', icono: LayoutDashboard },
-    { ruta: '/buscar', texto: 'Buscar documentos', icono: Search },
     {
       ruta: '/subir',
       texto: 'Subir documento',
@@ -448,7 +447,7 @@ export default function Plantilla() {
           <SidebarTrigger aria-label="Mostrar u ocultar el menú" className="-ml-1" />
           <div aria-hidden="true" className="h-5 w-px bg-border" />
           <Migas migas={migasDe(pathname, sub, departamentos, arbol)} />
-          <div className="ml-auto hidden w-full max-w-xs sm:block">
+          <div className="ml-auto w-full max-w-[180px] sm:max-w-xs">
             <BusquedaRapida />
           </div>
         </header>

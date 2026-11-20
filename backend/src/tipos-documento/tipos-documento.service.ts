@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, Repository } from 'typeorm';
+import type { UsuarioSesion } from '../auth/sesion-usuario';
+import { AccesoService, TIPO_PARA_TODOS } from '../departamentos/acceso.service';
 import { ActualizarTipoDocumentoDto } from './dto/actualizar-tipo-documento.dto';
 import { CrearTipoDocumentoDto } from './dto/crear-tipo-documento.dto';
 import { ActualizarModuloDto, CrearModuloDto } from './dto/modulo.dto';
@@ -22,6 +24,7 @@ export class TiposDocumentoService {
   constructor(
     @InjectRepository(TipoDocumento) private readonly tipos: Repository<TipoDocumento>,
     @InjectRepository(Modulo) private readonly modulos: Repository<Modulo>,
+    private readonly acceso: AccesoService,
   ) {}
 
   // ---------- Tipos de documento (submodulos) ----------
@@ -68,12 +71,17 @@ export class TiposDocumentoService {
   /**
    * modulos con sus submodulos, para el menu y la pantalla de administracion.
    * `sueltos`: los tipos sin modulo (aparecen directos en el menu).
+   * Cada persona recibe solo los submódulos que puede ver ("Otro" siempre); el ADMIN, todos.
    */
-  async arbol() {
-    const [modulos, tipos] = await Promise.all([
+  async arbol(usuario: UsuarioSesion) {
+    const [modulos, todos, permitidos] = await Promise.all([
       this.modulos.find({ order: { orden: 'ASC', nombre: 'ASC' } }),
       this.tipos.find({ order: { nombre: 'ASC' } }),
+      this.acceso.tiposVisibles(usuario),
     ]);
+    const tipos = permitidos === null
+      ? todos
+      : todos.filter((t) => t.codigo === TIPO_PARA_TODOS || permitidos.includes(t.id));
     return {
       modulos: modulos.map((m) => ({ ...m, tipos: tipos.filter((t) => t.moduloId === m.id) })),
       sueltos: tipos.filter((t) => t.moduloId === null),

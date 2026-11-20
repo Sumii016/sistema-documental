@@ -130,6 +130,8 @@ export class DocumentosService {
     }
 
     const tipoDoc = await this.tipoPorCodigo(dto.tipo ?? 'OTR');
+    // solo se sube a un submódulo que la persona tiene asignado en ese departamento
+    await this.acceso.exigirTipo(usuario, dto.departamentoId, tipoDoc.id);
 
     if (tipoDoc.codigo === 'FAC') {
       exigirDatosFacturaCliente({
@@ -188,6 +190,7 @@ export class DocumentosService {
     if (carpetaId) await this.carpetaActivaDe(carpetaId, departamentoId);
 
     const consulta = this.consultaBase().andWhere('d.departamentoId = :departamentoId', { departamentoId });
+    this.acceso.filtrarPorTipo(consulta, usuario); // solo los submódulos que tiene asignados
     if (carpetaId) consulta.andWhere('d.carpetaId = :carpetaId', { carpetaId });
     else consulta.andWhere('d.carpetaId IS NULL');
     return this.paginar(consulta, pagina, porPagina);
@@ -209,6 +212,7 @@ export class DocumentosService {
     }
 
     const consulta = this.consultaBase();
+    this.acceso.filtrarPorTipo(consulta, usuario); // solo los submódulos que tiene asignados
 
     // Departamentos: el elegido (si es mío) o todos los míos
     if (departamentoId) {
@@ -309,6 +313,8 @@ export class DocumentosService {
     let tipoFinal = documento.tipoDocumentoId;
     if (dto.tipo !== undefined) {
       tipoFinal = (await this.tipoPorCodigo(dto.tipo)).id;
+      // no se puede pasar un documento a un submódulo que la persona no tiene
+      await this.acceso.exigirTipo(usuario, documento.departamentoId, tipoFinal);
       cambios.tipoDocumentoId = tipoFinal;
     }
     if (Object.keys(cambios).length === 0) {
@@ -367,7 +373,7 @@ export class DocumentosService {
         .innerJoin(TipoDocumento, 't', 't.id = d.tipoDocumentoId')
         .where('d.eliminadoEn IS NULL');
       if (visibles !== null) q.andWhere('d.departamentoId IN (:...visibles)', { visibles });
-      return q;
+      return this.acceso.filtrarPorTipo(q, usuario); // solo sus submódulos
     };
 
     // 1. Conteos, en UNA consulta (FILTER = "cuenta solo las filas que cumplen esto")
@@ -411,6 +417,7 @@ export class DocumentosService {
     // 4. Los 5 subidos más recientemente
     const consultaRecientes = this.consultaBase();
     if (visibles !== null) consultaRecientes.andWhere('d.departamentoId IN (:...visibles)', { visibles });
+    this.acceso.filtrarPorTipo(consultaRecientes, usuario);
     const recientes = (
       await consultaRecientes
         .orderBy('d.subidoEn', 'DESC')
@@ -438,10 +445,12 @@ export class DocumentosService {
     if (visibles !== null && visibles.length === 0) return [];
     const q = this.documentos
       .createQueryBuilder('d')
+      .innerJoin(TipoDocumento, 't', 't.id = d.tipoDocumentoId')
       .select('DISTINCT d.tipoVenta', 'tipoVenta')
       .where('d.eliminadoEn IS NULL')
       .andWhere('d.tipoVenta IS NOT NULL');
     if (visibles !== null) q.andWhere('d.departamentoId IN (:...visibles)', { visibles });
+    this.acceso.filtrarPorTipo(q, usuario);
     const filas = await q.orderBy('"tipoVenta"').getRawMany<{ tipoVenta: string }>();
     return filas.map((f) => f.tipoVenta);
   }
@@ -552,8 +561,8 @@ export class DocumentosService {
   }
 
   /**
-   * El documento (activo) y el permiso en SU departamento.
-   * Mismo "No encontrado" si no existe o si es de otro departamento.
+   * El documento (activo) y el permiso en SU departamento y en SU submódulo.
+   * Mismo "No encontrado" si no existe, si es de otro departamento o de un submódulo que no tiene.
    */
   private async conAcceso(
     id: string,
@@ -566,6 +575,10 @@ export class DocumentosService {
       .getOne();
     if (!documento) throw new NotFoundException('No encontrado');
     await this.acceso.exigir(usuario, documento.departamentoId, permiso);
+    // un submódulo que no tiene asignado: el mismo "No encontrado" (no se revela que existe)
+    if (!(await this.acceso.puedeUsarTipo(usuario, documento.departamentoId, documento.tipoDocumentoId))) {
+      throw new NotFoundException('No encontrado');
+    }
     return documento;
   }
 

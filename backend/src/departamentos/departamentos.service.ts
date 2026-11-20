@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, In, Not, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, ILike, In, Not, QueryFailedError, Repository, type EntityManager } from 'typeorm';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { escaparLike } from '../comun/archivos';
 import { Usuario } from '../usuarios/usuario.entity';
@@ -30,6 +30,17 @@ export interface MiDepartamento {
   puedeSubir: boolean;
   puedeDescargar: boolean;
   puedeCrearCarpetas: boolean;
+  /** submódulos que ve en este departamento (sin contar "Otro"). null = todos (ADMIN) */
+  tipoIds: number[] | null;
+}
+
+/** un submódulo asignado a un departamento */
+export interface TipoDelDepartamento {
+  id: number;
+  codigo: string;
+  nombre: string;
+  activo: boolean;
+  modulo: string | null;
 }
 
 export interface Miembro {
@@ -41,6 +52,8 @@ export interface Miembro {
   puedeSubir: boolean;
   puedeDescargar: boolean;
   puedeCrearCarpetas: boolean;
+  /** submódulos que su jefe le asignó (el jefe ve todos los del departamento) */
+  tipoIds: number[];
   asignadoEn: Date;
 }
 
@@ -54,6 +67,7 @@ export class DepartamentosService {
     @InjectRepository(Usuario)
     private readonly usuarios: Repository<Usuario>,
     private readonly acceso: AccesoService,
+    private readonly dataSource: DataSource,
   ) {}
 
   // ---------- Departamentos (solo ADMIN) ----------
@@ -110,8 +124,10 @@ export class DepartamentosService {
         puedeSubir: true,
         puedeDescargar: true,
         puedeCrearCarpetas: true,
+        tipoIds: null,
       }));
     }
+    const tipos = (await this.acceso.tiposPorDepartamento(usuario)) ?? new Map<string, number[]>();
     const filas = await this.membresias.find({
       where: { usuarioId: usuario.id, departamento: { activo: true } },
       relations: { departamento: true },
@@ -125,6 +141,7 @@ export class DepartamentosService {
       puedeSubir: tienePermiso(m, 'subir'),
       puedeDescargar: tienePermiso(m, 'descargar'),
       puedeCrearCarpetas: tienePermiso(m, 'crearCarpetas'),
+      tipoIds: tipos.get(m.departamentoId) ?? [],
     }));
   }
 
@@ -137,7 +154,16 @@ export class DepartamentosService {
       relations: { usuario: true },
       order: { esJefe: 'DESC', usuario: { nombre: 'ASC' } },
     });
-    return filas.map(aMiembro);
+    const asignados: { usuario_id: string; tipo_documento_id: number }[] = await this.dataSource.query(
+      `SELECT usuario_id, tipo_documento_id FROM miembro_tipos WHERE departamento_id = $1`,
+      [departamentoId],
+    );
+    return filas.map((m) =>
+      aMiembro(
+        m,
+        asignados.filter((a) => a.usuario_id === m.usuarioId).map((a) => Number(a.tipo_documento_id)),
+      ),
+    );
   }
 
   /** Usuarios activos que todavía NO son del departamento (para agregarlos) */
@@ -175,6 +201,7 @@ export class DepartamentosService {
     }
     const usuario = await this.usuarios.findOneBy({ id: dto.usuarioId, activo: true });
     if (!usuario) throw new NotFoundException('El usuario no existe o está desactivado');
+    if (dto.tipoIds) await this.exigirTiposDelDepartamento(departamentoId, dto.tipoIds);
 
     try {
       await this.membresias.insert({
@@ -188,6 +215,9 @@ export class DepartamentosService {
     } catch (e) {
       if (esDuplicado(e)) throw new ConflictException('La persona ya pertenece a este departamento');
       throw e;
+    }
+    if (dto.tipoIds) {
+      await this.dataSource.transaction((tx) => reemplazarTiposMiembro(tx, departamentoId, dto.usuarioId, dto.tipoIds!));
     }
     return this.obtenerMiembro(departamentoId, dto.usuarioId);
   }
@@ -205,7 +235,7 @@ export class DepartamentosService {
     if (dto.puedeSubir !== undefined) cambios.puedeSubir = dto.puedeSubir;
     if (dto.puedeDescargar !== undefined) cambios.puedeDescargar = dto.puedeDescargar;
     if (dto.puedeCrearCarpetas !== undefined) cambios.puedeCrearCarpetas = dto.puedeCrearCarpetas;
-    if (Object.keys(cambios).length === 0) {
+    if (Object.keys(cambios).length === 0 && dto.tipoIds === undefined) {
       throw new BadRequestException('Envíe al menos un permiso para cambiar');
     }
 
@@ -219,7 +249,13 @@ export class DepartamentosService {
       }
     }
 
-    await this.membresias.update({ departamentoId, usuarioId }, cambios);
+    if (dto.tipoIds) await this.exigirTiposDelDepartamento(departamentoId, dto.tipoIds);
+    await this.dataSource.transaction(async (tx) => {
+      if (Object.keys(cambios).length > 0) {
+        await tx.update(UsuarioDepartamento, { departamentoId, usuarioId }, cambios);
+      }
+      if (dto.tipoIds) await reemplazarTiposMiembro(tx, departamentoId, usuarioId, dto.tipoIds);
+    });
     return this.obtenerMiembro(departamentoId, usuarioId);
   }
 
@@ -236,7 +272,72 @@ export class DepartamentosService {
     await this.membresias.delete({ departamentoId, usuarioId });
   }
 
+  // ---------- Submódulos del departamento ----------
+
+  /** Los submódulos que maneja el departamento (ADMIN o su jefe: para asignarlos al equipo) */
+  async tiposDelDepartamento(departamentoId: string, actual: UsuarioSesion): Promise<TipoDelDepartamento[]> {
+    await this.exigirAdministrar(actual, departamentoId);
+    return this.listarTiposDelDepartamento(departamentoId);
+  }
+
+  /**
+   * Solo ADMIN: reemplaza los submódulos del departamento.
+   * Si quita uno, también se les quita a los miembros que lo tenían (ON DELETE CASCADE).
+   * Los documentos no cambian: solo quién los ve.
+   */
+  async asignarTiposDelDepartamento(departamentoId: string, tipoIds: number[]): Promise<TipoDelDepartamento[]> {
+    await this.obtener(departamentoId);
+    const ids = [...new Set(tipoIds)];
+    if (ids.length > 0) {
+      const existentes: { id: number }[] = await this.dataSource.query(
+        `SELECT id FROM tipos_documento WHERE id = ANY($1::int[])`,
+        [ids],
+      );
+      if (existentes.length !== ids.length) throw new BadRequestException('Algún submódulo no existe');
+    }
+    await this.dataSource.transaction(async (tx) => {
+      await tx.query(
+        `DELETE FROM departamento_tipos WHERE departamento_id = $1 AND NOT (tipo_documento_id = ANY($2::int[]))`,
+        [departamentoId, ids],
+      );
+      if (ids.length > 0) {
+        await tx.query(
+          `INSERT INTO departamento_tipos (departamento_id, tipo_documento_id)
+           SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING`,
+          [departamentoId, ids],
+        );
+      }
+    });
+    return this.listarTiposDelDepartamento(departamentoId);
+  }
+
   // ---------- Ayudantes ----------
+
+  private listarTiposDelDepartamento(departamentoId: string): Promise<TipoDelDepartamento[]> {
+    return this.dataSource.query(
+      `SELECT t.id, t.codigo, t.nombre, t.activo, m.nombre AS modulo
+         FROM departamento_tipos dt
+         JOIN tipos_documento t ON t.id = dt.tipo_documento_id
+         LEFT JOIN modulos m    ON m.id = t.modulo_id
+        WHERE dt.departamento_id = $1
+        ORDER BY m.orden NULLS LAST, m.nombre, t.nombre`,
+      [departamentoId],
+    );
+  }
+
+  /** 400 si alguno de los submódulos no es del departamento (el jefe solo reparte los que tiene) */
+  private async exigirTiposDelDepartamento(departamentoId: string, tipoIds: number[]) {
+    const ids = [...new Set(tipoIds)];
+    if (ids.length === 0) return;
+    const filas: { tipo_documento_id: number }[] = await this.dataSource.query(
+      `SELECT tipo_documento_id FROM departamento_tipos
+        WHERE departamento_id = $1 AND tipo_documento_id = ANY($2::int[])`,
+      [departamentoId, ids],
+    );
+    if (filas.length !== ids.length) {
+      throw new BadRequestException('Solo se pueden asignar submódulos que el administrador dio a este departamento');
+    }
+  }
 
   /** 404 si el departamento no existe; luego, es ADMIN o jefe de ese departamento? */
   private async exigirAdministrar(actual: UsuarioSesion, departamentoId: string) {
@@ -256,12 +357,29 @@ export class DepartamentosService {
       relations: { usuario: true },
     });
     if (!miembro) throw new NotFoundException('La persona no pertenece a este departamento');
-    return aMiembro(miembro);
+    const asignados: { tipo_documento_id: number }[] = await this.dataSource.query(
+      `SELECT tipo_documento_id FROM miembro_tipos WHERE departamento_id = $1 AND usuario_id = $2`,
+      [departamentoId, usuarioId],
+    );
+    return aMiembro(miembro, asignados.map((a) => Number(a.tipo_documento_id)));
+  }
+}
+
+/** Reemplaza los submódulos de un miembro (dentro de una transacción) */
+async function reemplazarTiposMiembro(tx: EntityManager, departamentoId: string, usuarioId: string, tipoIds: number[]) {
+  const ids = [...new Set(tipoIds)];
+  await tx.query(`DELETE FROM miembro_tipos WHERE departamento_id = $1 AND usuario_id = $2`, [departamentoId, usuarioId]);
+  if (ids.length > 0) {
+    await tx.query(
+      `INSERT INTO miembro_tipos (usuario_id, departamento_id, tipo_documento_id)
+       SELECT $1, $2, unnest($3::int[])`,
+      [usuarioId, departamentoId, ids],
+    );
   }
 }
 
 // solo los datos necesarios: nunca el hash ni el rol de la persona
-function aMiembro(m: UsuarioDepartamento): Miembro {
+function aMiembro(m: UsuarioDepartamento, tipoIds: number[]): Miembro {
   return {
     usuarioId: m.usuarioId,
     nombre: m.usuario!.nombre,
@@ -271,6 +389,7 @@ function aMiembro(m: UsuarioDepartamento): Miembro {
     puedeSubir: m.puedeSubir,
     puedeDescargar: m.puedeDescargar,
     puedeCrearCarpetas: m.puedeCrearCarpetas,
+    tipoIds,
     asignadoEn: m.asignadoEn,
   };
 }

@@ -21,6 +21,8 @@ export interface MiDepartamento {
   puedeSubir: boolean;
   puedeDescargar: boolean;
   puedeCrearCarpetas: boolean;
+  /** submódulos que veo en este departamento (sin contar "Otro"). null = todos (ADMIN) */
+  tipoIds: number[] | null;
 }
 
 export type EstadoLectura = 'PENDIENTE' | 'PROCESANDO' | 'LEIDO' | 'ERROR' | 'NO_APLICA';

@@ -32,6 +32,7 @@ import { CarpetasService } from './carpetas.service';
 import {
   ContenidoCarpetaDto,
   CrearCarpetaDto,
+  MoverCarpetaDto,
   PapeleraDto,
   RenombrarCarpetaDto,
 } from './dto/carpeta.dto';
@@ -105,6 +106,45 @@ export class CarpetasController {
       detalle: { anterior, nuevo: carpeta.nombre },
     });
     return carpeta;
+  }
+
+  @Patch(':id/padre')
+  @ApiOperation({
+    summary: 'Mover una carpeta (con sus subcarpetas y documentos)',
+    description:
+      'A otra carpeta o a la raíz (padreId: null). En el mismo departamento: el jefe o ADMIN. ' +
+      'A otro departamento (departamentoId): solo ADMIN.',
+  })
+  @ApiOkResponse({ description: '{ carpeta, carpetas, documentos, submodulosSinAsignar }' })
+  @ApiBadRequestResponse({ description: 'Ya está ahí, o el destino está dentro de ella' })
+  @ApiForbiddenResponse({ description: 'Solo el jefe o ADMIN; a otro departamento, solo ADMIN' })
+  @ApiConflictResponse({ description: 'En el destino ya hay una carpeta con ese nombre, o archivos repetidos' })
+  async mover(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MoverCarpetaDto,
+    @UsuarioActual() usuario: UsuarioSesion,
+    @Contexto() ctx: ContextoPeticion,
+  ) {
+    const r = await this.servicio.mover(id, dto.padreId, dto.departamentoId, usuario);
+    await this.auditoria.registrar(ctx, {
+      accion: 'CARPETA_MOVIDA',
+      entidad: 'carpeta',
+      entidadId: id,
+      detalle: {
+        nombre: r.carpeta.nombre,
+        de: r.de,
+        a: r.a,
+        ...(r.deDepartamento !== r.aDepartamento && { deDepartamento: r.deDepartamento, aDepartamento: r.aDepartamento }),
+        carpetas: r.carpetas,
+        documentos: r.documentos,
+      },
+    });
+    return {
+      carpeta: r.carpeta,
+      carpetas: r.carpetas,
+      documentos: r.documentos,
+      submodulosSinAsignar: r.submodulosSinAsignar,
+    };
   }
 
   @Delete(':id')

@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import {
@@ -34,6 +35,7 @@ import { ActualizarDepartamentoDto } from './dto/actualizar-departamento.dto';
 import { BuscarCandidatosDto } from './dto/buscar-candidatos.dto';
 import { CrearDepartamentoDto } from './dto/crear-departamento.dto';
 import { AgregarMiembroDto, PermisosMiembroDto } from './dto/permisos-miembro.dto';
+import { TiposDepartamentoDto } from './dto/tipos-departamento.dto';
 
 @ApiTags('Departamentos')
 @ApiNotFoundResponse({ description: 'No existe o no es de su departamento' })
@@ -103,7 +105,41 @@ export class DepartamentosController {
     return departamento;
   }
 
+  @Put(':id/tipos')
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary: 'Elegir los submódulos que maneja el departamento',
+    description: 'Reemplaza la lista. Si se quita uno, también se les quita a los miembros que lo tenían. "Otro" no hace falta: lo ven todos.',
+  })
+  @ApiOkResponse({ description: 'Los submódulos del departamento' })
+  @ApiBadRequestResponse({ description: 'Algún submódulo no existe' })
+  @ApiForbiddenResponse({ description: 'Solo administradores' })
+  async asignarTipos(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TiposDepartamentoDto,
+    @Contexto() ctx: ContextoPeticion,
+  ) {
+    const tipos = await this.servicio.asignarTiposDelDepartamento(id, dto.tipoIds);
+    await this.auditoria.registrar(ctx, {
+      accion: 'DEPARTAMENTO_ACTUALIZADO',
+      entidad: 'departamento',
+      entidadId: id,
+      detalle: { submodulos: tipos.map((t) => t.codigo) },
+    });
+    return tipos;
+  }
+
   // ---------- ADMIN o jefe del departamento ----------
+
+  @Get(':id/tipos')
+  @ApiOperation({ summary: 'Submódulos que maneja el departamento (para asignarlos al equipo)' })
+  @ApiForbiddenResponse({ description: 'Solo ADMIN o el jefe del departamento' })
+  tipos(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UsuarioActual() actual: UsuarioSesion,
+  ) {
+    return this.servicio.tiposDelDepartamento(id, actual);
+  }
 
   @Get(':id/miembros')
   @ApiOperation({ summary: 'Personas del departamento y sus permisos' })
