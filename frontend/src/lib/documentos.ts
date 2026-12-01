@@ -1,4 +1,4 @@
-import type { EstadoLectura } from "@/tipos";
+import type { EstadoAprobacion, EstadoLectura, EstadoSolicitud } from "@/tipos";
 
 // el sistema empezo en el 2026: los filtros de fecha no van antes (ni despues de hoy)
 export const FECHA_INICIO = '2026-01-01';
@@ -31,3 +31,21 @@ export const ESTADO_LECTURA: Record<EstadoLectura, { texto: string; clase: strin
     ERROR: { texto: 'No se pudo leer', clase: 'bg-red-100 text-red-800' },
     NO_APLICA: { texto: 'Manual', clase: 'bg-muted text-muted-foreground' },
 };
+
+// aprobación del jefe: APROBADO no muestra etiqueta (es lo normal)
+export const ESTADO_APROBACION: Record<EstadoAprobacion, { texto: string; clase: string } | null> = {
+    PENDIENTE: { texto: 'Por aprobar', clase: 'bg-amber-100 text-amber-900' },
+    APROBADO: null,
+    RECHAZADO: { texto: 'Rechazado', clase: 'bg-red-100 text-red-800' },
+};
+
+export const ESTADO_SOLICITUD: Record<EstadoSolicitud, { texto: string; clase: string }> = {
+    PENDIENTE: { texto: 'Esperando al jefe', clase: 'bg-amber-100 text-amber-900' },
+    APROBADA: { texto: 'Aprobada: puedes editar', clase: 'bg-emerald-100 text-emerald-800' },
+    RECHAZADA: { texto: 'Rechazada', clase: 'bg-red-100 text-red-800' },
+    USADA: { texto: 'Usada', clase: 'bg-muted text-muted-foreground' },
+};
+
+/** Avisa a la app (menú, bandeja) que algo cambió en las aprobaciones */
+export const EVENTO_APROBACIONES = 'sgd:aprobaciones';
+export const avisarAprobaciones = () => window.dispatchEvent(new Event(EVENTO_APROBACIONES));

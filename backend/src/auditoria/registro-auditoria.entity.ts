@@ -32,6 +32,13 @@ export const ACCIONES = [
   'CARPETA_MOVIDA',
   'CONTRASENA_CAMBIADA',
   'DOCUMENTO_MOVIDO',
+  // aprobaciones del jefe
+  'DOCUMENTO_APROBADO',
+  'DOCUMENTO_RECHAZADO',
+  'DOCUMENTO_REENVIADO',
+  'EDICION_SOLICITADA',
+  'EDICION_APROBADA',
+  'EDICION_RECHAZADA',
 ] as const;
 export type Accion = (typeof ACCIONES)[number];
 

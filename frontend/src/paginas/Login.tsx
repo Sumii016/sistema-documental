@@ -1,24 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router';
-import {
-  ArrowRight,
-  Eye,
-  EyeOff,
-  FolderOpen,
-  LockKeyhole,
-  Mail,
-  ShieldCheck,
-  Users,
-} from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ErrorApi } from '@/api';
 import { useSesion } from '@/sesion';
-
-import AuroraBackground from '@/componentes/AuroraBackground';
-import logo from '@/assets/logo-blanco.png';
-
-import './LoginRojo.css';
+import './LoginGlass.css';
 
 // ============================================
 // MENSAJES DE ERROR DEL BACKEND
@@ -34,41 +21,50 @@ function mensajeDeError(e: unknown): string {
 }
 
 // ============================================
-// PANEL DERECHO
+// ONDAS DE LÍNEAS FINAS (decoración del fondo)
+// Cada onda es un grupo de líneas curvas casi paralelas.
 // ============================================
 
-const CARACTERISTICAS = [
-  { icono: FolderOpen, titulo: 'Gestión documental', detalle: 'Centraliza y organiza tu información' },
-  { icono: Users, titulo: 'Acceso por roles', detalle: 'Permisos seguros y controlados' },
-  { icono: ShieldCheck, titulo: 'Información protegida', detalle: 'Resguardo y trazabilidad de documentos' },
-];
+const LINEAS = 42;
 
-function PanelInformativo() {
+function ondas(base: (i: number) => string) {
+  return Array.from({ length: LINEAS }, (_, i) => base(i));
+}
+
+// Onda de abajo a la izquierda: sube de izquierda a derecha
+const ONDA_IZQUIERDA = ondas(
+  (i) =>
+    `M -120 ${840 - i * 3} C 260 ${600 - i * 5}, 560 ${960 - i * 3}, 880 ${680 - i * 6} S 1400 ${440 - i * 4}, 1760 ${560 - i * 5}`,
+);
+
+// Onda de arriba a la derecha: baja de arriba hacia el centro
+const ONDA_DERECHA = ondas(
+  (i) =>
+    `M 1000 ${-40 + i * 2} C 1180 ${120 + i * 5}, 1320 ${-20 + i * 6}, 1460 ${200 + i * 4} S 1620 ${520 + i * 3}, 1700 ${430 + i * 5}`,
+);
+
+function Ondas() {
   return (
-    <aside className="lr-info">
-      <img src={logo} alt="DIDEMO · Distribuidora de Motores S.A." className="lr-info-logo" />
-
-      <h2 className="lr-info-titulo">Sistema de Gestión Documental</h2>
-      <div className="lr-info-linea" aria-hidden="true" />
-
-      <p className="lr-info-texto">
-        Organiza, gestiona y protege tus documentos en un solo lugar.
-      </p>
-
-      <ul className="lr-caracteristicas">
-        {CARACTERISTICAS.map(({ icono: Icono, titulo, detalle }) => (
-          <li key={titulo}>
-            <span className="lr-caracteristica-icono">
-              <Icono className="size-5" aria-hidden="true" />
-            </span>
-            <span>
-              <strong>{titulo}</strong>
-              <small>{detalle}</small>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </aside>
+    <svg className="lg-ondas" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="lg-onda-a" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#ced2e2" />
+          <stop offset="45%" stopColor="#f5c1ca" />
+          <stop offset="100%" stopColor="#da1e2b" />
+        </linearGradient>
+        <linearGradient id="lg-onda-b" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#da1e2b" />
+          <stop offset="55%" stopColor="#f5c1ca" />
+          <stop offset="100%" stopColor="#ced2e2" />
+        </linearGradient>
+      </defs>
+      <g className="lg-onda lg-onda--izquierda" stroke="url(#lg-onda-a)">
+        {ONDA_IZQUIERDA.map((d, i) => <path key={i} d={d} />)}
+      </g>
+      <g className="lg-onda lg-onda--derecha" stroke="url(#lg-onda-b)">
+        {ONDA_DERECHA.map((d, i) => <path key={i} d={d} />)}
+      </g>
+    </svg>
   );
 }
 
@@ -108,32 +104,37 @@ export default function Login() {
   if (usuario) return <Navigate to="/" replace />;
 
   return (
-    <main className="login-rojo">
-      {/* Fondo aurora animado (mismo componente, colores rojos) */}
-      <AuroraBackground />
+    <main className="login-glass">
+      {/* Fondo: ondas de líneas y una franja de color que pasa detrás del cristal */}
+      <Ondas />
+      <div className="lg-franja" aria-hidden="true" />
+      <div className="lg-franja lg-franja--2" aria-hidden="true" />
 
-      {/* Figuras de cristal rojo que flotan detrás de la tarjeta */}
-      <div className="lr-figuras" aria-hidden="true">
-        <span className="lr-figura lr-figura--1" />
-        <span className="lr-figura lr-figura--2" />
-        <span className="lr-figura lr-figura--3" />
-        <span className="lr-figura lr-figura--4" />
-        <span className="lr-figura lr-figura--5" />
-        <span className="lr-figura lr-figura--6" />
-      </div>
+      {/* Tarjeta de cristal */}
+      <div className="lg-tarjeta">
+        {/* ===== Izquierda: marca ===== */}
+        <section className="lg-marca">
 
-      <div className="lr-contenedor">
-        {/* ================= Formulario ================= */}
-        <section className="lr-form">
-          {/* Logo en celular (el panel derecho se oculta) */}
-          <div className="lr-logo-movil">
-            <img src={logo} alt="DIDEMO · Distribuidora de Motores S.A." />
+          <div className="lg-marca-texto">
+            <p className="lg-marca-sub">Sistema de</p>
+            <h2 className="lg-marca-titulo">Gestión Documental</h2>
+            <p className="lg-marca-desc">
+              Organiza, consulta y protege los documentos de cada departamento en un solo lugar,
+              con acceso según los permisos de cada usuario.
+            </p>
           </div>
 
-          <h1 className="lr-titulo">Bienvenido</h1>
-          <p className="lr-subtitulo">Inicia sesión en el Sistema de Gestión Documental</p>
+          <p className="lg-marca-pie">DIDEMO · Distribuidora de Motores S.A.</p>
+        </section>
 
-          <form onSubmit={enviar} className="lr-formulario">
+        {/* Línea vertical que separa las dos mitades */}
+        <div className="lg-divisor" aria-hidden="true" />
+
+        {/* ===== Derecha: formulario ===== */}
+        <section className="lg-acceso">
+          <h1 className="lg-titulo">Iniciar sesión</h1>
+
+          <form onSubmit={enviar} className="lg-formulario">
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -141,9 +142,9 @@ export default function Login() {
             )}
 
             {/* Correo (la etiqueta no se ve, pero el lector de pantalla la lee) */}
-            <div className="lr-campo">
+            <div className="lg-campo">
               <label htmlFor="correo" className="sr-only">Correo electrónico</label>
-              <Mail className="lr-campo-icono" aria-hidden="true" />
+              <Mail className="lg-campo-icono" aria-hidden="true" />
               <input
                 id="correo"
                 type="email"
@@ -158,9 +159,9 @@ export default function Login() {
             </div>
 
             {/* Contraseña */}
-            <div className="lr-campo">
+            <div className="lg-campo">
               <label htmlFor="contrasena" className="sr-only">Contraseña</label>
-              <LockKeyhole className="lr-campo-icono" aria-hidden="true" />
+              <LockKeyhole className="lg-campo-icono" aria-hidden="true" />
               <input
                 id="contrasena"
                 type={verContrasena ? 'text' : 'password'}
@@ -170,48 +171,36 @@ export default function Login() {
                 value={contrasena}
                 onChange={(e) => setContrasena(e.target.value)}
                 disabled={enviando}
-                className="lr-campo-con-boton"
+                className="lg-con-boton"
               />
               <button
                 type="button"
-                className="lr-ver"
+                className="lg-ver"
                 onClick={() => setVerContrasena((v) => !v)}
                 aria-label={verContrasena ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                 aria-pressed={verContrasena}
               >
-                {verContrasena ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+                {verContrasena ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </button>
             </div>
 
-            <button type="submit" className="lr-boton" disabled={enviando}>
+            <button type="submit" className="lg-boton" disabled={enviando}>
               {enviando ? (
                 <>
-                  <span className="lr-girando" aria-hidden="true" />
-                  Iniciando sesión…
+                  <span className="lg-girando" aria-hidden="true" />
+                  Entrando…
                 </>
               ) : (
                 <>
-                  Iniciar sesión
-                  <ArrowRight className="size-5" aria-hidden="true" />
+                  Entrar
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </>
               )}
             </button>
           </form>
 
-          <div className="lr-pie">
-            <span aria-hidden="true" />
-            <p>
-              <ShieldCheck className="size-5" aria-hidden="true" />
-              Acceso seguro y controlado
-            </p>
-            <span aria-hidden="true" />
-          </div>
-
-          <p className="lr-ayuda">¿Olvidaste tu contraseña? Solicita ayuda al administrador.</p>
+          <p className="lg-ayuda">¿Olvidaste tu contraseña? Solicita ayuda al administrador.</p>
         </section>
-
-        {/* ================= Panel derecho ================= */}
-        <PanelInformativo />
       </div>
     </main>
   );

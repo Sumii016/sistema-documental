@@ -1,0 +1,438 @@
+/* ============================================
+   DIDEMO — LOGIN GLASSMORPHISM (ondas de líneas)
+   Rojo #DA1E2B · Rosa #F5C1CA · Perlado #F6F6FB · Lavanda #EEEEF8
+   Gris azulado #D7D8E7 · Azul grisáceo #CED2E2
+   Grafito #242733 · Gris lavanda #858BA3
+   ============================================ */
+
+.login-glass {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 40px 20px;
+  overflow: hidden;
+  background: #ffffff;
+  color: #242733;
+}
+
+/* ============================================
+   ONDAS DE LÍNEAS (se mueven despacio)
+   ============================================ */
+
+.lg-ondas {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+}
+
+.lg-onda {
+  fill: none;
+  stroke-width: 1;
+  opacity: 0.85;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.lg-onda--izquierda { animation: lg-vaiven-a 18s ease-in-out infinite alternate; }
+.lg-onda--derecha   { animation: lg-vaiven-b 22s ease-in-out infinite alternate; }
+
+@keyframes lg-vaiven-a {
+  from { transform: translate(0, 0) rotate(0deg); }
+  to   { transform: translate(30px, -25px) rotate(-2deg); }
+}
+
+@keyframes lg-vaiven-b {
+  from { transform: translate(0, 0) rotate(0deg); }
+  to   { transform: translate(-25px, 30px) rotate(2deg); }
+}
+
+/* ============================================
+   FRANJA DE COLOR QUE PASA DETRÁS DEL CRISTAL
+   ============================================ */
+
+.lg-franja {
+  position: absolute;
+  z-index: -1;
+  top: 40%;
+  left: 18%;
+  width: 70%;
+  height: 120px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(245, 193, 202, 0) 0%, #f5c1ca 25%, rgba(218, 30, 43, 0.55) 50%, #ced2e2 75%, rgba(206, 210, 226, 0) 100%);
+  filter: blur(28px);
+  transform: rotate(-10deg);
+  animation: lg-franja 14s ease-in-out infinite alternate;
+}
+
+.lg-franja--2 {
+  top: 30%;
+  left: 40%;
+  width: 45%;
+  height: 80px;
+  background: linear-gradient(90deg, rgba(238, 238, 248, 0) 0%, #eeeef8 30%, rgba(218, 30, 43, 0.35) 60%, rgba(245, 193, 202, 0) 100%);
+  transform: rotate(-22deg);
+  animation-duration: 18s;
+  animation-delay: -6s;
+}
+
+@keyframes lg-franja {
+  from { translate: -40px 10px; }
+  to   { translate: 50px -20px; }
+}
+
+/* ============================================
+   TARJETA DE CRISTAL
+   ============================================ */
+
+.lg-tarjeta {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.1fr auto 1fr;
+  align-items: stretch;
+  gap: 40px;
+  width: 100%;
+  max-width: 900px;
+  min-height: 480px;
+  padding: 44px 48px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  box-shadow:
+    0 30px 80px -30px rgba(36, 39, 51, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  animation: lg-entrar 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* ---- Izquierda: marca ---- */
+
+.lg-marca {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 28px;
+}
+
+/* El texto queda centrado en el espacio; el pie se queda abajo */
+.lg-marca-texto {
+  margin: auto 0;
+}
+.lg-logo {
+  align-self: flex-start;
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #da1e2b 0%, #e5636e 100%);
+  box-shadow: 0 10px 24px -12px rgba(218, 30, 43, 0.6);
+}
+
+.lg-logo img {
+  display: block;
+  width: 190px;
+  height: auto;
+}
+
+.lg-marca-sub {
+  margin: 0;
+  color: #242733;
+  font-family: var(--font-display);
+  font-size: 38px;
+  font-weight: 300;
+  line-height: 1.1;
+}
+
+.lg-marca-titulo {
+  margin: 2px 0 0;
+  color: #242733;
+  font-family: var(--font-display);
+  font-size: 46px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+
+.lg-marca-desc {
+  max-width: 340px;
+  margin: 18px auto 0;
+  color: #4a4e60;
+  font-size: 15px;
+}
+
+.lg-marca-pie {
+  margin: 0;
+  color: #858ba3;
+  font-size: 12px;
+}
+
+/* ---- Línea vertical ---- */
+
+.lg-divisor {
+  width: 3px;
+  border-radius: 999px;
+  background: #242733;
+}
+
+/* ---- Derecha: formulario ---- */
+
+.lg-acceso {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.lg-titulo {
+  margin: 0 0 24px;
+  color: #242733;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.lg-formulario {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lg-campo { position: relative; }
+
+.lg-campo-icono {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  width: 17px;
+  height: 17px;
+  transform: translateY(-50%);
+  color: #da1e2b;
+  pointer-events: none;
+}
+
+.lg-campo input {
+  width: 100%;
+  height: 46px;
+  padding: 0 16px 0 44px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 4px 14px rgba(36, 39, 51, 0.06);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #242733;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
+}
+
+.lg-campo input::placeholder { color: #858ba3; }
+
+.lg-campo input:focus {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #da1e2b;
+  box-shadow: 0 0 0 4px rgba(218, 30, 43, 0.12);
+}
+
+.lg-campo input:disabled { opacity: 0.65; cursor: not-allowed; }
+
+.lg-con-boton { padding-right: 52px !important; }
+
+.lg-ver {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  transform: translateY(-50%);
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #858ba3;
+  cursor: pointer;
+}
+
+.lg-ver:hover { background: #eeeef8; color: #da1e2b; }
+.lg-ver:focus-visible { outline: 2px solid #da1e2b; outline-offset: 2px; }
+
+/* Botón pequeño y centrado, como en el diseño */
+.lg-boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  align-self: center;
+  min-width: 140px;
+  height: 42px;
+  margin-top: 10px;
+  padding: 0 26px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 999px;
+  background: linear-gradient(120deg, #da1e2b 0%, #e5404c 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 10px 24px -10px rgba(218, 30, 43, 0.65);
+  transition: transform 200ms ease, box-shadow 200ms ease, filter 200ms ease;
+}
+
+.lg-boton:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.05);
+  box-shadow: 0 14px 30px -10px rgba(218, 30, 43, 0.7);
+}
+
+.lg-boton:focus-visible { outline: 3px solid #242733; outline-offset: 3px; }
+.lg-boton:disabled { opacity: 0.7; cursor: wait; }
+
+.lg-girando {
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: lg-girar 750ms linear infinite;
+}
+
+.lg-ayuda {
+  margin: 22px 0 0;
+  color: #858ba3;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ============================================
+   CELULAR Y TABLET
+   ============================================ */
+
+@media (max-width: 860px) {
+  .lg-tarjeta { gap: 28px; padding: 36px 32px; }
+  .lg-marca-titulo { font-size: 34px; }
+  .lg-marca-sub { font-size: 28px; }
+}
+
+@media (max-width: 720px) {
+  .lg-tarjeta {
+    grid-template-columns: 1fr;
+    min-height: auto;
+    gap: 26px;
+    padding: 30px 22px;
+    border-radius: 22px;
+  }
+
+  /* El divisor pasa a ser horizontal */
+  .lg-divisor { width: 60px; height: 3px; justify-self: center; }
+
+  .lg-marca { align-items: center; text-align: center; gap: 16px; }
+  .lg-logo { align-self: center; }
+  .lg-marca-desc { display: none; }
+  .lg-marca-pie { display: none; }
+}
+
+/* ============================================
+   ANIMACIONES Y ACCESIBILIDAD
+   ============================================ */
+
+@keyframes lg-entrar {
+  from { opacity: 0; transform: translateY(20px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes lg-girar {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-onda, .lg-franja, .lg-tarjeta, .lg-girando { animation: none; }
+  .lg-boton { transition: none; }
+}
+
+/* =========================================================
+   DIDEMO — TEMA AZUL INSTITUCIONAL PARA EL LOGIN
+   Va al FINAL: le gana a los colores de arriba.
+   Marino #142D4E · Principal #2563A6 · Fondo #F5F7FA
+   Gris claro #DCE3EB · Blanco #FFFFFF
+   ========================================================= */
+
+.login-glass {
+  background: #f5f7fa;
+  color: #142d4e;
+}
+
+/* Ondas de líneas en azules */
+#lg-onda-a stop:nth-child(1) { stop-color: #dce3eb; }
+#lg-onda-a stop:nth-child(2) { stop-color: #8bb0da; }
+#lg-onda-a stop:nth-child(3) { stop-color: #2563a6; }
+#lg-onda-b stop:nth-child(1) { stop-color: #142d4e; }
+#lg-onda-b stop:nth-child(2) { stop-color: #2563a6; }
+#lg-onda-b stop:nth-child(3) { stop-color: #dce3eb; }
+
+/* Franja de color detrás del cristal */
+.lg-franja {
+  background: linear-gradient(90deg, rgba(220, 227, 235, 0) 0%, #b9d0ea 25%, rgba(37, 99, 166, 0.45) 50%, #dce3eb 75%, rgba(220, 227, 235, 0) 100%);
+}
+
+.lg-franja--2 {
+  background: linear-gradient(90deg, rgba(245, 247, 250, 0) 0%, #eaf1f9 30%, rgba(20, 45, 78, 0.3) 60%, rgba(185, 208, 234, 0) 100%);
+}
+
+/* Tarjeta */
+.lg-tarjeta {
+  background: rgba(255, 255, 255, 0.55);
+  border: 1.5px solid #dce3eb;
+  box-shadow:
+    0 0 0 6px rgba(255, 255, 255, 0.6),
+    0 30px 80px -28px rgba(20, 45, 78, 0.35),
+    inset 0 1px 0 #ffffff;
+}
+
+.lg-marca-sub,
+.lg-marca-titulo,
+.lg-titulo { color: #142d4e; }
+
+.lg-marca-desc { color: #3b4d66; }
+.lg-marca-pie,
+.lg-ayuda { color: #5b6b80; }
+
+.lg-divisor { background: #142d4e; }
+
+/* Campos */
+.lg-campo-icono { color: #2563a6; }
+
+.lg-campo input {
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid #dce3eb;
+  color: #142d4e;
+}
+
+.lg-campo input::placeholder { color: #7a8aa0; }
+
+.lg-campo input:focus {
+  background: #ffffff;
+  border-color: #2563a6;
+  box-shadow: 0 0 0 4px rgba(37, 99, 166, 0.14);
+}
+
+.lg-ver { color: #5b6b80; }
+.lg-ver:hover { background: #eaf1f9; color: #2563a6; }
+.lg-ver:focus-visible { outline-color: #2563a6; }
+
+/* Botón */
+.lg-boton {
+  background: linear-gradient(120deg, #2563a6 0%, #2f74bf 100%);
+  box-shadow: 0 10px 24px -10px rgba(37, 99, 166, 0.65);
+}
+
+.lg-boton:hover:not(:disabled) {
+  box-shadow: 0 14px 30px -10px rgba(37, 99, 166, 0.7);
+}
+
+.lg-boton:focus-visible { outline-color: #142d4e; }

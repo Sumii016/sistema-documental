@@ -1,18 +1,17 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
-  Blocks, Building2, ChevronRight, LayoutDashboard, ChevronsUpDown, Folder, History, LogOut, Search,
-  Trash2, Upload, UserRound, Users, type LucideIcon,
+  Blocks, Building2, ChevronRight, ClipboardCheck, LayoutDashboard, ChevronsUpDown, Folder, History, LogOut,
+  Trash2, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
-  SidebarInset, SidebarMenu, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem,
+  SidebarInset, SidebarMenu, SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
   SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarProvider, SidebarRail, SidebarTrigger, useSidebar,
 } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -20,6 +19,8 @@ import {
   alCambiarModulos, arbolActivo, iconoDeModulo, pedirArbol, rutaModulo, rutaSuelto,
   type Arbol, type ModuloArbol,
 } from '@/lib/modulos';
+import { api } from '@/api';
+import { EVENTO_APROBACIONES } from '@/lib/documentos';
 import { useSesion } from '@/sesion';
 import { NOMBRE_ROL, type MiDepartamento } from '@/tipos';
 import logo from '@/assets/logo-blanco.png'; // versión blanca: va sobre el menú esmeralda
@@ -30,6 +31,7 @@ interface Opcion {
   texto: string;
   icono: LucideIcon;
   visible?: boolean; // si no se indica, lo ven todos
+  contador?: number; // número a la derecha (ej. aprobaciones pendientes)
 }
 
 interface Miga {
@@ -69,6 +71,7 @@ const NOMBRES: Record<string, string> = {
   '/admin/papelera': 'Papelera',
   '/admin/modulos': 'Módulos',
   '/perfil': 'Mi perfil',
+  '/aprobaciones': 'Aprobaciones',
 };
 
 function migasDe(ruta: string, sub: string, departamentos: MiDepartamento[], arbol: Arbol): Miga[] {
@@ -114,7 +117,7 @@ function GrupoMenu({ titulo, opciones, actual }: { titulo: string; opciones: Opc
       </SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu className="gap-0.5">
-          {opciones.map(({ ruta, texto, icono: Icono }) => (
+          {opciones.map(({ ruta, texto, icono: Icono, contador }) => (
             <SidebarMenuItem key={ruta}>
               <SidebarMenuButton
                 asChild
@@ -129,6 +132,14 @@ function GrupoMenu({ titulo, opciones, actual }: { titulo: string; opciones: Opc
                   <span>{texto}</span>
                 </NavLink>
               </SidebarMenuButton>
+              {Boolean(contador) && (
+                <SidebarMenuBadge
+                  aria-label={`${contador} pendiente(s)`}
+                  className="rounded-full bg-amber-400 font-semibold text-marca-oscuro peer-hover/menu-button:text-marca-oscuro peer-data-active/menu-button:text-marca-oscuro"
+                >
+                  {contador! > 99 ? '99+' : contador}
+                </SidebarMenuBadge>
+              )}
             </SidebarMenuItem>
           ))}
         </SidebarMenu>
@@ -330,33 +341,6 @@ function Migas({ migas }: { migas: Miga[] }) {
   );
 }
 
-function BusquedaRapida() {
-  const navegar = useNavigate();
-  const [texto, setTexto] = useState('');
-
-  function buscar(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const q = texto.trim();
-    navegar(q ? `/buscar?q=${encodeURIComponent(q)}` : '/buscar');
-    setTexto('');
-  }
-
-  return (
-    <form role="search" onSubmit={buscar} className="relative w-full max-w-xs">
-      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-      <Input
-        type="search"
-        aria-label="Buscar documentos por número, RTN o nombre"
-        placeholder="Buscar número, RTN o nombre…"
-        maxLength={100}
-        className="h-9 rounded-full border-white/70 bg-white/70 pl-9 backdrop-blur"
-        value={texto}
-        onChange={(e) => setTexto(e.target.value)}
-      />
-    </form>
-  );
-}
-
 // ---- Plantilla ----
 
 export default function Plantilla() {
@@ -368,6 +352,8 @@ export default function Plantilla() {
   const sub = params.get('sub') ?? '';
   const [arbol, setArbol] = useState<Arbol>({ modulos: [], sueltos: [] });
   const [versionModulos, setVersionModulos] = useState(0);
+  const [porRevisar, setPorRevisar] = useState(0); // aprobaciones pendientes (solo jefes y ADMIN)
+  const esJefe = departamentos.some((d) => d.esJefe);
 
   // Módulos y submódulos activos. Se recargan cuando el ADMIN los cambia.
   useEffect(() => alCambiarModulos(() => setVersionModulos((v) => v + 1)), []);
@@ -381,6 +367,22 @@ export default function Plantilla() {
     };
   }, [versionModulos]);
 
+  // Número de aprobaciones pendientes: al entrar, al cambiar de página y cuando alguien aprueba o rechaza
+  useEffect(() => {
+    if (!esJefe) return;
+    let vigente = true;
+    const pedir = () =>
+      api<{ total: number }>('/aprobaciones/conteo')
+        .then((c) => vigente && setPorRevisar(c.total))
+        .catch(() => {});
+    pedir();
+    window.addEventListener(EVENTO_APROBACIONES, pedir);
+    return () => {
+      vigente = false;
+      window.removeEventListener(EVENTO_APROBACIONES, pedir);
+    };
+  }, [esJefe, pathname]);
+
   if (!usuario) return null;
 
   // el menu solo muestra lo que la persona puede usar (el backend igual lo protege)
@@ -390,6 +392,8 @@ export default function Plantilla() {
   // Herramientas generales
     const PRINCIPAL: Opcion[] = [
     { ruta: '/', texto: 'Inicio', icono: LayoutDashboard },
+    // todos: lo que envié. Jefes y ADMIN: además lo que deben revisar (con el número)
+    { ruta: '/aprobaciones', texto: 'Aprobaciones', icono: ClipboardCheck, contador: esJefe ? porRevisar : 0 },
   ];
 
   // Un acceso por cada departamento del usuario (ADMIN: todos)

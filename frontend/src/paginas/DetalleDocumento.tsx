@@ -1,21 +1,23 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowLeft, Download, FileSpreadsheet, Pencil, Printer } from 'lucide-react';
+import { ArrowLeft, Check, Clock, Download, FileSpreadsheet, KeyRound, Pencil, Printer, Send, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import DialogoTexto from '@/componentes/DialogoTexto';
 import EditarDocumento from '@/componentes/EditarDocumento';
+import EstadoAprobacion from '@/componentes/EstadoAprobacion';
 import EstadoLectura from '@/componentes/EstadoLectura';
 import Historial from '@/componentes/Historial';
 import VisorImagen from '@/componentes/VisorImagen';
 import VisorPdf from '@/componentes/VisorPdf';
 import { api, apiArchivo, ErrorApi, guardarArchivo } from '@/api';
-import { tamano, VISIBLES } from '@/lib/documentos';
+import { avisarAprobaciones, tamano, VISIBLES } from '@/lib/documentos';
 import { fecha, fechaHora } from '@/lib/formato';
 import { useSesion } from '@/sesion';
-import type { Documento } from '@/tipos';
+import type { Documento, EstadoEdicion } from '@/tipos';
 
 interface Estado {
   id: string;
@@ -47,6 +49,12 @@ export default function DetalleDocumento() {
   const [descargando, setDescargando] = useState(false);
   const [imprimiendo, setImprimiendo] = useState(false);
   const [editando, setEditando] = useState(false);
+  // aprobaciones
+  const [recarga, setRecarga] = useState(0); // +1 = volver a pedir el documento
+  const [edicion, setEdicion] = useState<{ docId: string; version: number; datos: EstadoEdicion } | null>(null);
+  const [versionEdicion, setVersionEdicion] = useState(0);
+  const [dialogo, setDialogo] = useState<'permiso' | 'rechazo' | null>(null);
+  const [ocupado, setOcupado] = useState(false);
 
   const cargando = estado?.id !== id;
   const doc = cargando ? null : (estado?.doc ?? null);
@@ -67,7 +75,7 @@ export default function DetalleDocumento() {
     return () => {
       vigente = false;
     };
-  }, [id]);
+  }, [id, recarga]);
 
   // 2. el archivo, solo si se puede mostrar en el navegador (PDF o imagen)
   useEffect(() => {
@@ -92,6 +100,21 @@ export default function DetalleDocumento() {
     }, 4000);
     return () => clearTimeout(temporizador);
   }, [leyendo, id, estado]);
+
+  // 4. ¿puedo editar? (directo, con permiso aprobado, o tengo que pedirlo)
+  const permisos = doc ? permisosEn(doc.departamentoId) : undefined;
+  const puedeSubir = Boolean(permisos?.esJefe || permisos?.puedeSubir);
+  const estadoAprobacion = doc?.estadoAprobacion;
+  useEffect(() => {
+    if (!docId || !puedeSubir) return;
+    let vigente = true;
+    api<EstadoEdicion>(`/aprobaciones/documentos/${docId}/edicion`)
+      .then((datos) => vigente && setEdicion({ docId, version: versionEdicion, datos }))
+      .catch(() => {});
+    return () => {
+      vigente = false;
+    };
+  }, [docId, puedeSubir, versionEdicion, estadoAprobacion]);
 
   async function descargar(d: Documento) {
     setDescargando(true);
@@ -138,9 +161,32 @@ export default function DetalleDocumento() {
     }
   }
 
-  const puedeDescargar = doc ? Boolean(permisosEn(doc.departamentoId)?.puedeDescargar) : false;
-  // corregir datos: quien puede subir en ese departamento (el backend lo vuelve a revisar)
-  const puedeEditar = doc ? Boolean(permisosEn(doc.departamentoId)?.puedeSubir) : false;
+  /** Aprobar, rechazar o reenviar el documento, o pedir permiso para editar */
+  async function accion(ruta: string, metodo: 'PATCH' | 'POST', exito: string, cuerpo?: object) {
+    setOcupado(true);
+    try {
+      await api(ruta, { method: metodo, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+      toast.success(exito);
+      setDialogo(null);
+      setRecarga((r) => r + 1);
+      setVersionEdicion((v) => v + 1);
+      avisarAprobaciones();
+    } catch (err) {
+      toast.error(err instanceof ErrorApi ? err.message : 'No se pudo completar la acción.');
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  const puedeDescargar = Boolean(permisos?.puedeDescargar);
+  const esJefeAqui = Boolean(permisos?.esJefe); // ADMIN llega con esJefe en todos
+  const esMio = Boolean(doc && usuario && doc.subidoPor === usuario.correo);
+  const infoEdicion = edicion && edicion.docId === docId ? edicion.datos : null;
+  const solicitud = infoEdicion?.solicitud ?? null;
+  // corregir datos: directo (jefe, o quien lo subió sin aprobar) o con un permiso aprobado por el jefe
+  const puedeEditar = puedeSubir && Boolean(infoEdicion?.edicionDirecta || solicitud?.estado === 'APROBADA');
+  const permisoPendiente = puedeSubir && !puedeEditar && solicitud?.estado === 'PENDIENTE';
+  const puedePedirPermiso = puedeSubir && infoEdicion !== null && !puedeEditar && !permisoPendiente;
   const archivoListo = archivo && archivo.id === docId ? archivo : null;
   const titulo = doc ? (doc.tipoCodigo === 'FAC' ? 'Factura' : doc.tipo) : '';
   const esFacturaCliente = doc?.tipoCodigo === 'FAC';
@@ -175,6 +221,18 @@ export default function DetalleDocumento() {
               Editar datos
             </Button>
           )}
+          {doc && permisoPendiente && (
+            <Button size="lg" variant="outline" disabled>
+              <Clock aria-hidden="true" />
+              Permiso solicitado
+            </Button>
+          )}
+          {doc && puedePedirPermiso && (
+            <Button size="lg" variant="outline" onClick={() => setDialogo('permiso')}>
+              <KeyRound aria-hidden="true" />
+              Solicitar edición
+            </Button>
+          )}
           {doc && puedeDescargar && visible && (
             <Button size="lg" variant="outline" onClick={() => imprimir(doc)} disabled={imprimiendo}>
               <Printer aria-hidden="true" />
@@ -196,6 +254,59 @@ export default function DetalleDocumento() {
             {estado.error} <Link to="/buscar" className="underline">Ir a buscar documentos</Link>
           </AlertDescription>
         </Alert>
+      )}
+
+      {/* ---- Aprobación del jefe ---- */}
+      {doc?.estadoAprobacion === 'PENDIENTE' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-amber-900">
+          <p className="text-sm">
+            <strong>Por aprobar.</strong> Mientras el jefe del departamento no lo apruebe, solo lo ven él y quien lo subió.
+          </p>
+          {esJefeAqui && (
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={ocupado} onClick={() => setDialogo('rechazo')}>
+                <X aria-hidden="true" />
+                Rechazar
+              </Button>
+              <Button
+                size="sm"
+                disabled={ocupado}
+                onClick={() => accion(`/aprobaciones/documentos/${doc.id}/aprobar`, 'PATCH', 'Documento aprobado: ya lo ve todo el departamento.')}
+              >
+                <Check aria-hidden="true" />
+                Aprobar
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {doc?.estadoAprobacion === 'RECHAZADO' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50/90 px-4 py-3 text-red-900">
+          <div className="text-sm">
+            <p><strong>Rechazado por el jefe.</strong> Motivo: {doc.motivoRechazo}</p>
+            {esMio && <p className="mt-1">Corrige los datos con “Editar datos” y vuelve a enviarlo.</p>}
+          </div>
+          {esMio && (
+            <Button
+              size="sm"
+              disabled={ocupado}
+              onClick={() => accion(`/aprobaciones/documentos/${doc.id}/reenviar`, 'POST', 'Enviado otra vez a tu jefe.')}
+            >
+              <Send aria-hidden="true" />
+              Reenviar al jefe
+            </Button>
+          )}
+        </div>
+      )}
+      {doc && solicitud?.estado === 'RECHAZADA' && !puedeEditar && (
+        <div className="rounded-xl border border-red-200 bg-red-50/90 px-4 py-3 text-sm text-red-900">
+          <strong>Tu jefe rechazó tu permiso para editar.</strong> Motivo: {solicitud.motivoRechazo}
+        </div>
+      )}
+      {doc && permisoPendiente && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-900">
+          <strong>Pediste permiso para editar.</strong> Tu justificación: “{solicitud?.justificacion}”. Espera a que tu jefe responda.
+        </div>
       )}
 
       {(cargando || doc) && (
@@ -226,17 +337,29 @@ export default function DetalleDocumento() {
               // el formulario va AQUI, al lado del visor: se edita viendo el documento
               <EditarDocumento
                 doc={doc}
+                pedirJustificacion={Boolean(infoEdicion?.justificacionObligatoria)}
+                aviso={
+                  !infoEdicion?.edicionDirecta && solicitud?.estado === 'APROBADA'
+                    ? 'Tu jefe aprobó tu permiso: puedes editar este documento una sola vez.'
+                    : undefined
+                }
                 alCerrar={() => setEditando(false)}
                 alGuardar={(actualizado) => {
                   setEstado({ id, doc: actualizado, error: null });
                   setEditando(false);
+                  setVersionEdicion((v) => v + 1); // el permiso ya se usó
                 }}
               />
             ) : (
               <Card>
                 <CardHeader className="flex-row items-center justify-between gap-2">
                   <CardTitle className="font-display text-xl">Datos</CardTitle>
-                  {doc && <EstadoLectura estado={doc.estadoLectura} />}
+                  {doc && (
+                    <div className="flex items-center gap-2">
+                      <EstadoAprobacion estado={doc.estadoAprobacion} />
+                      <EstadoLectura estado={doc.estadoLectura} />
+                    </div>
+                  )}
                 </CardHeader>
                 <CardContent>
                   {doc ? (
@@ -281,7 +404,7 @@ export default function DetalleDocumento() {
               // key: al editar, el historial se vuelve a cargar y muestra el cambio
               <Historial
                 key={[doc.numeroDocumento, doc.tipoCodigo, doc.rtn, doc.nombre, doc.fechaDocumento, doc.codigoCliente,
-                  doc.vendedor, doc.tipoVenta, doc.ordenCompra, doc.carpeta].join('|')}
+                  doc.vendedor, doc.tipoVenta, doc.ordenCompra, doc.carpeta, doc.estadoAprobacion].join('|')}
                 entidad="documento"
                 id={doc.id}
               />
@@ -290,6 +413,40 @@ export default function DetalleDocumento() {
         </div>
       )}
 
+      {/* Pedir permiso para editar (justificación obligatoria) */}
+      <DialogoTexto
+        key={`permiso-${dialogo === 'permiso'}`}
+        abierto={dialogo === 'permiso'}
+        titulo="Solicitar permiso para editar"
+        descripcion="Tu jefe lo revisará. Si lo aprueba, podrás editar este documento una sola vez."
+        etiqueta="¿Qué quieres corregir y por qué?"
+        placeholder="Ej.: El RTN del proveedor quedó con un dígito equivocado."
+        minimo={10}
+        textoBoton="Enviar solicitud"
+        ocupado={ocupado}
+        alCerrar={() => setDialogo(null)}
+        alConfirmar={(justificacion) =>
+          doc && void accion('/aprobaciones/solicitudes', 'POST', 'Solicitud enviada a tu jefe.', { documentoId: doc.id, justificacion })
+        }
+      />
+
+      {/* Rechazar el documento (motivo obligatorio) */}
+      <DialogoTexto
+        key={`rechazo-${dialogo === 'rechazo'}`}
+        abierto={dialogo === 'rechazo'}
+        titulo="Rechazar documento"
+        descripcion="Quien lo subió verá este motivo y podrá corregirlo."
+        etiqueta="Motivo del rechazo"
+        placeholder="Ej.: La factura está incompleta, falta la segunda página."
+        minimo={5}
+        textoBoton="Rechazar"
+        peligro
+        ocupado={ocupado}
+        alCerrar={() => setDialogo(null)}
+        alConfirmar={(motivo) =>
+          doc && void accion(`/aprobaciones/documentos/${doc.id}/rechazar`, 'PATCH', 'Documento rechazado.', { motivo })
+        }
+      />
     </div>
   );
 }

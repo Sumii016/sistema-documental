@@ -135,7 +135,11 @@ export class DocumentosController {
       accion: 'DOCUMENTO_SUBIDO',
       entidad: 'documento',
       entidadId: documento.id,
-      detalle: { nombre: documento.nombreOriginal, departamento: documento.departamento },
+      detalle: {
+        nombre: documento.nombreOriginal,
+        departamento: documento.departamento,
+        aprobacion: documento.estadoAprobacion, // APROBADO si lo subió el jefe o ADMIN
+      },
     });
     return documento;
   }
@@ -238,20 +242,27 @@ export class DocumentosController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Corregir número, RTN, nombre, fecha o tipo', description: 'Requiere permiso de subir.' })
-  @ApiForbiddenResponse({ description: 'Su jefe no le permite subir' })
+  @ApiOperation({
+    summary: 'Corregir número, RTN, nombre, fecha o tipo',
+    description:
+      'Jefe o ADMIN: directo, con justificación obligatoria. Quien lo subió: directo mientras no esté aprobado. ' +
+      'Los demás: necesitan una solicitud de edición aprobada por el jefe (se usa una sola vez).',
+  })
+  @ApiBadRequestResponse({ description: 'Datos inválidos o falta la justificación' })
+  @ApiForbiddenResponse({ description: 'Sin permiso de subir o sin solicitud de edición aprobada' })
   async actualizar(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ActualizarDocumentoDto,
     @UsuarioActual() usuario: UsuarioSesion,
     @Contexto() ctx: ContextoPeticion,
   ) {
-    const documento = await this.servicio.actualizar(id, dto, usuario);
+    const { documento, justificacion, solicitudId } = await this.servicio.actualizar(id, dto, usuario);
+    const { justificacion: _j, ...cambios } = dto; // la justificación va aparte, no es un cambio
     await this.auditoria.registrar(ctx, {
       accion: 'DOCUMENTO_ACTUALIZADO',
       entidad: 'documento',
       entidadId: id,
-      detalle: { nombre: documento.nombreOriginal, cambios: { ...dto } },
+      detalle: { nombre: documento.nombreOriginal, cambios, justificacion, solicitudId },
     });
     return documento;
   }

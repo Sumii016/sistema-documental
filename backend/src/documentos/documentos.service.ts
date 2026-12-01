@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -14,7 +15,8 @@ import { Departamento } from '../departamentos/departamento.entity';
 import { escaparLike } from '../comun/archivos';
 import { StorageService } from '../storage/storage.service';
 import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
-import { Documento } from './documentos.entity';
+import { Documento, type EstadoAprobacion } from './documentos.entity';
+import { SolicitudEdicion } from './solicitud-edicion.entity';
 import {
   ActualizarDocumentoDto,
   BuscarDocumentosDto,
@@ -85,6 +87,16 @@ export interface DocumentoVista {
   carpeta: string | null;
   subidoPor: string;
   subidoEn: Date;
+  estadoAprobacion: EstadoAprobacion;
+  motivoRechazo: string | null;
+  revisadoEn: Date | null;
+}
+
+/** Resultado de editar: el documento y por qué se editó (para la auditoría) */
+export interface EdicionHecha {
+  documento: DocumentoVista;
+  justificacion: string | null;
+  solicitudId: string | null;
 }
 
 @Injectable()
@@ -144,7 +156,11 @@ export class DocumentosService {
       });
     }
 
-    // 4. Guardar: fila + archivo, todo o nada
+    // 4. Aprobación: lo que sube el jefe del departamento (o ADMIN) entra aprobado;
+    //    lo de los demás espera a que el jefe lo revise
+    const autoAprobado = await this.acceso.esJefeOAdmin(usuario, dto.departamentoId);
+
+    // 5. Guardar: fila + archivo, todo o nada
     const id = randomUUID();
     const hoy = new Date();
     // Separado por departamento (su id, que nunca cambia): permite permisos, respaldos y
@@ -174,6 +190,9 @@ export class DocumentosService {
         ordenCompra: dto.ordenCompra ?? null,
         // Excel ya trae sus datos; PDF e imágenes esperan la lectura automática (B7)
         estadoLectura: esExcel ? 'NO_APLICA' : 'PENDIENTE',
+        estadoAprobacion: autoAprobado ? 'APROBADO' : 'PENDIENTE',
+        revisadoPor: autoAprobado ? usuario.id : null,
+        revisadoEn: autoAprobado ? hoy : null,
       });
       await this.storage.subir(clave, archivo.buffer, tipo.mime);
     });
@@ -191,6 +210,7 @@ export class DocumentosService {
 
     const consulta = this.consultaBase().andWhere('d.departamentoId = :departamentoId', { departamentoId });
     this.acceso.filtrarPorTipo(consulta, usuario); // solo los submódulos que tiene asignados
+    this.acceso.filtrarPorAprobacion(consulta, usuario); // pendientes: solo quien lo subió y el jefe
     if (carpetaId) consulta.andWhere('d.carpetaId = :carpetaId', { carpetaId });
     else consulta.andWhere('d.carpetaId IS NULL');
     return this.paginar(consulta, pagina, porPagina);
@@ -213,6 +233,7 @@ export class DocumentosService {
 
     const consulta = this.consultaBase();
     this.acceso.filtrarPorTipo(consulta, usuario); // solo los submódulos que tiene asignados
+    this.acceso.filtrarPorAprobacion(consulta, usuario); // pendientes: solo quien lo subió y el jefe
 
     // Departamentos: el elegido (si es mío) o todos los míos
     if (departamentoId) {
@@ -298,9 +319,36 @@ export class DocumentosService {
     return { contenido, tipo: documento.mimeType, nombre: documento.nombreOriginal };
   }
 
-  /** Corregir número, RTN o tipo (por ejemplo, después de la lectura automática) */
-  async actualizar(id: string, dto: ActualizarDocumentoDto, usuario: UsuarioSesion): Promise<DocumentoVista> {
+  /**
+   * Corregir número, RTN, tipo... con permiso y justificación:
+   *  - jefe o ADMIN: edita directo, pero DEBE escribir la justificación
+   *  - quien lo subió, mientras NO está aprobado (pendiente o rechazado): corrige directo
+   *  - cualquier otro miembro: necesita una solicitud APROBADA por el jefe; se gasta en esta edición
+   */
+  async actualizar(id: string, dto: ActualizarDocumentoDto, usuario: UsuarioSesion): Promise<EdicionHecha> {
     const documento = await this.conAcceso(id, usuario, 'subir');
+
+    // 1. ¿Con qué permiso edita? (antes de revisar los datos: sin permiso, 403 y nada más)
+    const esJefe = await this.acceso.esJefeOAdmin(usuario, documento.departamentoId);
+    const propioSinAprobar = documento.estadoAprobacion !== 'APROBADO' && documento.subidoPor === usuario.correo;
+    const necesitaSolicitud = !esJefe && !propioSinAprobar;
+
+    if (necesitaSolicitud) {
+      const tienePermiso = await this.dataSource.getRepository(SolicitudEdicion).existsBy({
+        documentoId: id,
+        solicitadoPor: usuario.id,
+        estado: 'APROBADA',
+      });
+      if (!tienePermiso) {
+        throw new ForbiddenException(
+          'Para editar este documento necesita permiso del jefe: solicítelo con una justificación',
+        );
+      }
+    } else if (esJefe && !propioSinAprobar && !dto.justificacion) {
+      throw new BadRequestException('Escriba la justificación de la edición (mínimo 10 caracteres)');
+    }
+
+    // 2. Los cambios
     const cambios: Partial<Documento> = {};
     if (dto.numeroDocumento !== undefined) cambios.numeroDocumento = dto.numeroDocumento;
     if (dto.rtn !== undefined) cambios.rtn = dto.rtn;
@@ -325,8 +373,28 @@ export class DocumentosService {
     const tipo = await this.tipos.findOneBy({ id: tipoFinal });
     if (tipo?.codigo === 'FAC') exigirDatosFacturaCliente({ ...documento, ...cambios });
 
-    await this.documentos.update({ id: documento.id }, cambios);
-    return this.vista(id);
+    // 3. Guardar y gastar el permiso, todo o nada
+    let justificacion = dto.justificacion ?? null;
+    let solicitudId: string | null = null;
+    await this.dataSource.transaction(async (tx) => {
+      if (necesitaSolicitud) {
+        // UPDATE ... WHERE estado = 'APROBADA': si llegan dos ediciones a la vez, solo una gana
+        const r = await tx
+          .createQueryBuilder()
+          .update(SolicitudEdicion)
+          .set({ estado: 'USADA', usadaEn: () => 'now()' })
+          .where("documento_id = :id AND solicitado_por = :yo AND estado = 'APROBADA'", { id, yo: usuario.id })
+          .returning(['id', 'justificacion'])
+          .execute();
+        const usada = (r.raw as { id: string; justificacion: string }[])[0];
+        if (!usada) throw new ForbiddenException('El permiso de edición ya se usó: solicite otro');
+        solicitudId = usada.id;
+        justificacion = usada.justificacion;
+      }
+      await tx.update(Documento, { id: documento.id }, cambios);
+    });
+
+    return { documento: await this.vista(id), justificacion, solicitudId };
   }
 
   /** Mover a otra carpeta DEL MISMO departamento (null = raíz). Requiere permiso de subir. */
@@ -373,6 +441,7 @@ export class DocumentosService {
         .innerJoin(TipoDocumento, 't', 't.id = d.tipoDocumentoId')
         .where('d.eliminadoEn IS NULL');
       if (visibles !== null) q.andWhere('d.departamentoId IN (:...visibles)', { visibles });
+      this.acceso.filtrarPorAprobacion(q, usuario); // pendientes: solo quien lo subió y el jefe
       return this.acceso.filtrarPorTipo(q, usuario); // solo sus submódulos
     };
 
@@ -418,6 +487,7 @@ export class DocumentosService {
     const consultaRecientes = this.consultaBase();
     if (visibles !== null) consultaRecientes.andWhere('d.departamentoId IN (:...visibles)', { visibles });
     this.acceso.filtrarPorTipo(consultaRecientes, usuario);
+    this.acceso.filtrarPorAprobacion(consultaRecientes, usuario);
     const recientes = (
       await consultaRecientes
         .orderBy('d.subidoEn', 'DESC')
@@ -451,6 +521,7 @@ export class DocumentosService {
       .andWhere('d.tipoVenta IS NOT NULL');
     if (visibles !== null) q.andWhere('d.departamentoId IN (:...visibles)', { visibles });
     this.acceso.filtrarPorTipo(q, usuario);
+    this.acceso.filtrarPorAprobacion(q, usuario);
     const filas = await q.orderBy('"tipoVenta"').getRawMany<{ tipoVenta: string }>();
     return filas.map((f) => f.tipoVenta);
   }
@@ -539,6 +610,9 @@ export class DocumentosService {
       .addSelect('c.nombre', 'carpeta')
       .addSelect('d.subidoPor', 'subidoPor')
       .addSelect('d.subidoEn', 'subidoEn')
+      .addSelect('d.estadoAprobacion', 'estadoAprobacion')
+      .addSelect('d.motivoRechazo', 'motivoRechazo')
+      .addSelect('d.revisadoEn', 'revisadoEn')
       .where('d.eliminadoEn IS NULL');
   }
 
@@ -577,6 +651,14 @@ export class DocumentosService {
     await this.acceso.exigir(usuario, documento.departamentoId, permiso);
     // un submódulo que no tiene asignado: el mismo "No encontrado" (no se revela que existe)
     if (!(await this.acceso.puedeUsarTipo(usuario, documento.departamentoId, documento.tipoDocumentoId))) {
+      throw new NotFoundException('No encontrado');
+    }
+    // sin aprobar: solo quien lo subió y el jefe (los demás reciben el mismo "No encontrado")
+    if (
+      documento.estadoAprobacion !== 'APROBADO' &&
+      documento.subidoPor !== usuario.correo &&
+      !(await this.acceso.esJefeOAdmin(usuario, documento.departamentoId))
+    ) {
       throw new NotFoundException('No encontrado');
     }
     return documento;

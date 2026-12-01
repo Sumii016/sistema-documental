@@ -38,6 +38,12 @@ export const ETIQUETA_ACCION: Record<Accion, string> = {
     DOCUMENTO_RESTAURADO: 'Restauró el documento',
     CONTRASENA_CAMBIADA: 'Cambió su contraseña',
     DOCUMENTO_MOVIDO: 'Movió un documento',
+    DOCUMENTO_APROBADO: 'Aprobó el documento',
+    DOCUMENTO_RECHAZADO: 'Rechazó el documento',
+    DOCUMENTO_REENVIADO: 'Reenvió el documento al jefe',
+    EDICION_SOLICITADA: 'Pidió permiso para editar',
+    EDICION_APROBADA: 'Aprobó el permiso de edición',
+    EDICION_RECHAZADA: 'Rechazó el permiso de edición',
 };
 
 // fondos claros con texto oscuro: se leen bien y se distinguen tambien por el texto
@@ -51,4 +57,10 @@ export const COLOR_ACCION: Partial<Record<Accion, string>> = {
     USUARIO_CREADO: 'bg-violet-100 text-violet-800',
     USUARIO_ACTUALIZADO: 'bg-violet-100 text-violet-800',
     CONTRASENA_RESTABLECIDA: 'bg-amber-100 text-amber-900',
+    DOCUMENTO_APROBADO: 'bg-emerald-100 text-emerald-800',
+    DOCUMENTO_RECHAZADO: 'bg-red-100 text-red-800',
+    DOCUMENTO_REENVIADO: 'bg-amber-100 text-amber-900',
+    EDICION_SOLICITADA: 'bg-amber-100 text-amber-900',
+    EDICION_APROBADA: 'bg-emerald-100 text-emerald-800',
+    EDICION_RECHAZADA: 'bg-red-100 text-red-800',
 };

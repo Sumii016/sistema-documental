@@ -6,234 +6,179 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* =========================================================
+   SGD — ESTILOS GLOBALES
+   Tema: azul institucional + glassmorphism suave
+
+   Azul marino     #142D4E  menú lateral, títulos, texto
+   Azul principal  #2563A6  botones y acciones
+   Fondo           #F5F7FA  fondo general
+   Gris claro      #DCE3EB  bordes y divisores
+   Blanco          #FFFFFF  tarjetas y paneles
+
+   Índice
+     1. Variables (paleta, shadcn, Tailwind)
+     2. Base y clases antiguas (.campo, .boton)
+     3. Utilidades propias (vidrio, animaciones)
+     4. Fondo y área de trabajo
+     5. Header
+     6. Menú lateral
+     7. Tipografía
+     8. Tarjetas
+     9. Banner de Inicio
+    10. Tablas
+    11. Campos y botones
+    12. Menús, selects y modales
+   ========================================================= */
+
+
+/* =========================================================
+   1. VARIABLES
+   ========================================================= */
 :root {
-  /* nombres viejos (clases .boton/.campo): ahora apuntan a la paleta SGD */
+  /* ---- Paleta ---- */
+  --az-marino: #142d4e;
+  --az-principal: #2563a6;
+  --az-principal-hover: #1d4f86;
+  --az-fondo: #f5f7fa;
+  --az-gris: #dce3eb;
+  --az-texto: #142d4e;
+  --az-texto-2: #5b6b80;
+  --az-texto-3: #8a97a8;
+  --az-suave: #eaf1f9;
+  --az-hover: #f2f5f8;
+
+  /* ---- Cristal ---- */
+  --vidrio-fondo: rgba(255, 255, 255, 0.72);
+  --vidrio-fuerte: rgba(255, 255, 255, 0.88);
+  --vidrio-borde: rgba(220, 227, 235, 0.9);
+  --vidrio-blur: blur(16px) saturate(150%);
+  --vidrio-brillo: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --sombra-suave: 0 10px 30px -18px rgba(20, 45, 78, 0.3);
+  --sombra-hover: 0 16px 36px -18px rgba(20, 45, 78, 0.38);
+  --transicion: 150ms ease;
+
+  /* ---- Marca (clases bg-marca-*, text-marca-* de las páginas) ---- */
+  --marca: #2563a6;
+  --marca-hover: #1d4f86;
+  --marca-oscuro: #142d4e;
+  --marca-oscuro-2: #0d1f38;
+  --marca-acento: #2563a6;
+  --marca-suave: #eaf1f9;
+  --marca-fondo: #f5f7fa;
+  --marca-fondo-2: #eef2f7;
+  --marca-cristal: #dce3eb;
+
+  --marca-50: #eff5fb;
+  --marca-100: #dce8f5;
+  --marca-200: #b9d0ea;
+  --marca-300: #8bb0da;
+  --marca-400: #5689c4;
+  --marca-500: #3672b3;
+  --marca-600: #2563a6;
+  --marca-700: #1d4f86;
+  --marca-800: #173f6a;
+  --marca-900: #142d4e;
+
+  /* Nombres antiguos que todavía usan algunas páginas */
+  --sgd-esmeralda: #142d4e;
+  --sgd-esmeralda-2: #0d1f38;
+  --sgd-teal: #2563a6;
+  --sgd-teal-hover: #1d4f86;
+  --sgd-menta: #2563a6;
+  --sgd-menta-suave: #eaf1f9;
+  --sgd-humo: #f5f7fa;
+  --sgd-texto: #142d4e;
+  --sgd-texto-2: #5b6b80;
   --rojo: var(--marca);
   --rojo-hover: var(--marca-hover);
   --rojo-claro: var(--marca-suave);
   --carbon: var(--marca-oscuro);
   --fondo: var(--marca-fondo);
-  --tinta: #1f2937;
-  --gris: #64748b;
-  --borde: #cbd5e1;
+  --tinta: #142d4e;
+  --gris: #5b6b80;
+  --borde: #dce3eb;
   --blanco: #ffffff;
+
+  /* ---- shadcn/ui ---- */
+  --radius: 0.5rem;
+
+  --background: #f5f7fa;
+  --foreground: #142d4e;
+  --card: #ffffff;
+  --card-foreground: #142d4e;
+  --popover: #ffffff;
+  --popover-foreground: #142d4e;
+  --primary: #2563a6;
+  --primary-foreground: #ffffff;
+  --secondary: #eaf1f9;
+  --secondary-foreground: #142d4e;
+  --accent: #eaf1f9;
+  --accent-foreground: #142d4e;
+  --muted: #eef2f7;
+  --muted-foreground: #5b6b80;
+  --destructive: #dc2626; /* rojo solo para errores */
+  --border: #dce3eb;
+  --input: #dce3eb;
+  --ring: #2563a6;
+
+  --chart-1: #2563a6;
+  --chart-2: #142d4e;
+  --chart-3: #8bb0da;
+  --chart-4: #5b6b80;
+  --chart-5: #f59e0b;
+
+  --sidebar: #142d4e;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: #142d4e;
+  --sidebar-accent: rgba(255, 255, 255, 0.1);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgba(255, 255, 255, 0.12);
+  --sidebar-ring: #8bb0da;
+
   font-family: 'Inter Variable', Arial, sans-serif;
   color: var(--tinta);
-  background: var(--fondo);
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; }
-
-/* ---- Piezas comunes ---- */
-.campo { display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600; }
-.campo input, .campo select {
-  height: 48px; padding: 0 14px; font: inherit; font-weight: 400; font-size: 16px;
-  border: 1px solid var(--borde); border-radius: 8px; background: var(--blanco); color: var(--tinta);
-}
-.campo input:focus-visible, .campo select:focus-visible, .boton:focus-visible, a:focus-visible {
-  outline: 3px solid var(--sgd-teal); outline-offset: 2px;
-}
-
-.boton { height: 48px; padding: 0 20px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
-.boton--primario { background: var(--rojo); color: var(--blanco); }
-.boton--primario:hover { background: var(--rojo-hover); }
-.boton--secundario { background: var(--blanco); color: var(--tinta); border-color: var(--borde); }
-.boton--chico { height: 36px; padding: 0 14px; font-size: 14px; }
-.boton:disabled { opacity: 0.6; cursor: wait; }
-
-.contenido { max-width: 1280px; margin: 0 auto; padding: 32px 24px 48px; }
-.contenido h1 { margin: 0 0 8px; font-family: var(--font-display); font-size: 32px; }
-.cargando { padding: 32px; color: var(--gris); }
-
+/* Variables que Tailwind convierte en clases (bg-primary, text-marca-600, font-display…) */
 @theme inline {
-  --font-heading: var(--font-sans);
-  --font-sans: 'Inter Variable', sans-serif;
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --color-foreground: var(--foreground);
+  --font-sans: 'Inter Variable', Arial, sans-serif;
+  --font-heading: 'Inter Variable', Arial, sans-serif;
+  --font-display: 'Montserrat Variable', Arial, sans-serif;
+
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
-}
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-}
-
-@layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground;
-  }
-  html {
-    @apply font-sans;
-  }
-}
-
-/* =========================================================
-   PALETA DE MARCA — para cambiar los colores de TODO el sistema,
-   solo se cambian estas variables.
-   Tema actual: DIDEMO Minimal (el bloque "AURORA GRAFITO" del final ajusta los valores)
-   ========================================================= */
-:root {
-  --marca: #d90000;          /* rojo DIDEMO: acentos de marca */
-  --marca-hover: #b80000;
-  --marca-oscuro: #18181b;   /* grafito: sidebar, títulos */
-  --marca-oscuro-2: #27272a;
-  --marca-acento: #ff4d4d;   /* menú activo, indicadores */
-  --marca-suave: #f4f4f5;    /* fondos de íconos, hover de filas */
-  --marca-fondo: #f4f4f5;
-  --marca-fondo-2: #e4e4e7;
-  --marca-cristal: #d4d4d8;
-
-  /* escala grafito/plata para bg-marca-100, text-marca-800, etc. */
-  --marca-50: #fafafa;
-  --marca-100: #f4f4f5;
-  --marca-200: #e4e4e7;
-  --marca-300: #d4d4d8;
-  --marca-400: #a1a1aa;
-  --marca-500: #71717a;
-  --marca-600: #52525b;
-  --marca-700: #3f3f46;
-  --marca-800: #27272a;
-  --marca-900: #18181b;
-
-  /* Aurora grafito y plata (login) */
-  --aurora-1: #18181b;
-  --aurora-2: #52525b;
-  --aurora-3: #a1a1aa;
-  --aurora-4: #d4d4d8;
-  --aurora-5: #f4f4f5;
-  --aurora-fondo: linear-gradient(135deg, #18181b 0%, #303036 38%, #52525b 70%, #27272a 100%);
-}
-
-/* Tema alternativo verde esmeralda: poner class="tema-esmeralda" en <html> (index.html) */
-.tema-esmeralda {
-  --marca-oscuro: #064e3b;
-  --marca-oscuro-2: #053d2f;
-  --marca: #0d9488;
-  --marca-hover: #0f766e;
-  --marca-acento: #6ee7b7;
-  --marca-suave: #ecfdf5;
-  --marca-fondo: #f8fafc;
-  --marca-fondo-2: #eef7f4;
-  --marca-cristal: #d1e7df;
-  --marca-50: #ecfdf5;
-  --marca-100: #d1fae5;
-  --marca-200: #a7f3d0;
-  --marca-300: #6ee7b7;
-  --marca-400: #34d399;
-  --marca-500: #10b981;
-  --marca-600: #059669;
-  --marca-700: #047857;
-  --marca-800: #065f46;
-  --marca-900: #064e3b;
-  --aurora-1: #0d9488;
-  --aurora-2: #6ee7b7;
-  --aurora-3: #38b2ac;
-  --aurora-4: #a7f3d0;
-  --aurora-5: #d7f8ee;
-  --aurora-fondo: linear-gradient(125deg, #a6e7db 0%, #c4f3e5 30%, #b6e8e9 62%, #d7f8ee 100%);
-}
-
-@theme inline {
   --color-marca: var(--marca);
   --color-marca-hover: var(--marca-hover);
   --color-marca-oscuro: var(--marca-oscuro);
@@ -250,196 +195,88 @@ body { margin: 0; min-height: 100vh; }
   --color-marca-700: var(--marca-700);
   --color-marca-800: var(--marca-800);
   --color-marca-900: var(--marca-900);
-}
 
-/* =========================================================
-   TEMA SGD — glassmorphism (los colores salen de PALETA DE MARCA)
-   Va al final para ganarle a los valores por defecto de shadcn.
-   Para cambiar un color/sombra/radio en TODO el sistema, se cambia aquí.
-   ========================================================= */
-:root {
-  /* ---- Paleta oficial ---- */
-  --sgd-esmeralda: var(--marca-oscuro);   /* navegación, encabezados, institucional */
-  --sgd-esmeralda-2: var(--marca-oscuro-2);
-  --sgd-teal: var(--marca);        /* botones principales y acciones */
-  --sgd-teal-hover: var(--marca-hover);
-  --sgd-menta: var(--marca-acento);       /* indicadores y destacados */
-  --sgd-humo: var(--marca-fondo);        /* fondo general */
-  --sgd-texto: #252525;
-  --sgd-texto-2: #64748b;
-  --sgd-menta-suave: var(--marca-suave); /* hover de filas, fondos de íconos */
-
-  /* ---- Glassmorphism ---- */
-  --vidrio-fondo: rgba(255, 255, 255, 0.76);
-  --vidrio-fondo-fuerte: rgb(255 255 255 / 0.86); /* modales y menús: se tiene que leer bien */
-  --vidrio-borde: rgba(255, 255, 255, 0.38);
-  --vidrio-blur: 24px;
-  --sombra-suave: 0 1px 2px rgb(15 23 42 / 0.04), 0 12px 32px -14px color-mix(in srgb, var(--marca-oscuro) 22%, transparent);
-  --sombra-hover: 0 2px 4px rgb(15 23 42 / 0.05), 0 18px 40px -16px color-mix(in srgb, var(--marca-oscuro) 30%, transparent);
-  --transicion: 200ms ease;
-
-  /* ---- Variables de shadcn ---- */
-  --radius: 0.75rem; /* 12px botones/inputs · ~17px tarjetas/modales */
-
-  --background: var(--sgd-humo);
-  --foreground: var(--sgd-texto);
-  --card: var(--vidrio-fondo);
-  --card-foreground: var(--sgd-texto);
-  --popover: var(--vidrio-fondo-fuerte);
-  --popover-foreground: var(--sgd-texto);
-
-  --primary: #27272a; /* botones en grafito */
-  --primary-foreground: #ffffff;
-  --secondary: var(--sgd-menta-suave);
-  --secondary-foreground: var(--sgd-esmeralda);
-  --accent: var(--sgd-menta-suave);
-  --accent-foreground: var(--sgd-esmeralda);
-  --muted: rgb(241 245 249 / 0.8);
-  --muted-foreground: var(--sgd-texto-2);
-
-  --destructive: #dc2626; /* rojo SOLO para errores, nunca como identidad */
-  --border: rgb(226 232 240 / 0.9);
-  --input: #d5dee8;
-  --ring: #71717a;
-
-  --chart-1: var(--sgd-teal);
-  --chart-2: var(--sgd-esmeralda);
-  --chart-3: var(--sgd-menta);
-  --chart-4: var(--sgd-texto-2);
-  --chart-5: #f59e0b;
-
-  /* Sidebar: esmeralda oscuro, texto blanco */
-  --sidebar: var(--sgd-esmeralda);
-  --sidebar-foreground: #ffffff;
-  --sidebar-primary: var(--sgd-menta);
-  --sidebar-primary-foreground: var(--sgd-esmeralda);
-  --sidebar-accent: color-mix(in srgb, var(--marca-acento) 18%, transparent);
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgb(255 255 255 / 0.12);
-  --sidebar-ring: var(--sgd-menta);
-}
-
-/* Fuentes: Inter para el contenido, Montserrat para títulos */
-@theme inline {
-  --font-sans: 'Inter Variable', Arial, sans-serif;
-  --font-heading: 'Montserrat Variable', Arial, sans-serif;
-  --font-display: 'Montserrat Variable', Arial, sans-serif;
   --color-sgd-esmeralda: var(--sgd-esmeralda);
   --color-sgd-teal: var(--sgd-teal);
   --color-sgd-menta: var(--sgd-menta);
   --color-sgd-menta-suave: var(--sgd-menta-suave);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+
+/* =========================================================
+   2. BASE Y CLASES ANTIGUAS
+   ========================================================= */
 @layer base {
-  h1, h2, h3 { font-family: var(--font-heading); }
-  h1 { letter-spacing: -0.01em; }
+  * { @apply border-border outline-ring/50; }
+  html { @apply font-sans; }
+  body { @apply bg-background text-foreground; }
 }
 
-/* Fondo general: blanco humo con manchas de color suaves.
-   Sin esto el vidrio no se nota (el blur necesita algo detrás). */
-body {
-  background:
-    radial-gradient(900px 520px at 105% -5%, color-mix(in srgb, var(--marca) 22%, transparent), transparent 62%),
-    radial-gradient(700px 520px at 100% 0%, rgba(212, 42, 32, 0.02), transparent 70%),
-    radial-gradient(600px 500px at 60% 110%, rgba(255, 120, 100, 0.02), transparent 70%),
-    linear-gradient(160deg, #ffffff 0%, #fdfafa 100%);
-  background-attachment: fixed;
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; }
+
+.campo { display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600; }
+.campo input, .campo select {
+  height: 48px; padding: 0 14px; font: inherit; font-weight: 400; font-size: 16px;
+  border: 1px solid var(--borde); border-radius: 8px; background: var(--blanco); color: var(--tinta);
+}
+.campo input:focus-visible, .campo select:focus-visible, .boton:focus-visible, a:focus-visible {
+  outline: 3px solid var(--az-principal); outline-offset: 2px;
 }
 
-/* ---- Componentes de shadcn (sin tocar sus archivos) ---- */
+.boton { height: 48px; padding: 0 20px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.boton--primario { background: var(--rojo); color: var(--blanco); }
+.boton--primario:hover { background: var(--rojo-hover); }
+.boton--secundario { background: var(--blanco); color: var(--tinta); border-color: var(--borde); }
+.boton--chico { height: 36px; padding: 0 14px; font-size: 14px; }
+.boton:disabled { opacity: 0.6; cursor: wait; }
 
-/* Tarjetas: vidrio */
-[data-slot='card'] {
-  backdrop-filter: blur(var(--vidrio-blur)) saturate(140%);
-  border: 1px solid var(--vidrio-borde);
-  box-shadow: var(--sombra-suave);
-  --tw-ring-color: transparent;
-  transition: box-shadow var(--transicion), transform var(--transicion);
-}
+.contenido { max-width: 1280px; margin: 0 auto; padding: 32px 24px 48px; }
+.contenido h1 { margin: 0 0 8px; font-size: 32px; }
+.cargando { padding: 32px; color: var(--gris); }
 
-/* Modales: fondo esmeralda translúcido desenfocado + panel blanco */
-[data-slot='dialog-overlay'],
-[data-slot='alert-dialog-overlay'],
-[data-slot='sheet-overlay'] {
-  background: color-mix(in srgb, var(--marca-oscuro) 22%, transparent);
-  backdrop-filter: blur(8px);
-}
-[data-slot='dialog-content'],
-[data-slot='alert-dialog-content'] {
-  background: var(--vidrio-fondo-fuerte);
-  backdrop-filter: blur(20px) saturate(140%);
-  border: 1px solid var(--vidrio-borde);
-  box-shadow: 0 30px 70px -24px color-mix(in srgb, var(--marca-oscuro) 45%, transparent);
-}
-[data-slot='dropdown-menu-content'],
-[data-slot='select-content'],
-[data-slot='popover-content'] {
-  backdrop-filter: blur(16px);
-  border: 1px solid var(--vidrio-borde);
-  box-shadow: var(--sombra-suave);
-}
 
-/* Tablas: encabezado diferenciado y hover verde muy claro */
-[data-slot='table-header'] {
-  background: color-mix(in srgb, var(--marca-oscuro) 5%, transparent);
-}
-[data-slot='table-head'] {
-  color: var(--sgd-esmeralda);
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-[data-slot='table-row'] {
-  border-color: rgb(226 232 240 / 0.7);
-  transition: background-color var(--transicion);
-}
-[data-slot='table-body'] [data-slot='table-row']:hover {
-  background: color-mix(in srgb, var(--marca-suave) 85%, transparent);
-}
+/* =========================================================
+   3. UTILIDADES PROPIAS
+   ========================================================= */
 
-/* Botones, inputs y selects: transición y foco teal */
-[data-slot='button'],
-[data-slot='input'],
-[data-slot='select-trigger'] {
-  transition: background-color var(--transicion), border-color var(--transicion),
-    box-shadow var(--transicion), color var(--transicion), transform var(--transicion);
-}
-[data-slot='input'],
-[data-slot='select-trigger'] {
-  background-color: rgb(255 255 255 / 0.8);
-}
-[data-slot='input']:focus-visible,
-[data-slot='select-trigger']:focus-visible {
-  border-color: var(--sgd-teal);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--marca) 18%, transparent);
-}
-
-/* Sidebar: degradado esmeralda de arriba hacia abajo */
-[data-slot='sidebar-inner'] {
-  background: linear-gradient(180deg, var(--sgd-esmeralda) 0%, var(--sgd-esmeralda-2) 100%);
-}
-
-/* Clase propia para paneles de vidrio que no son Card: className="vidrio" */
+/* className="vidrio": panel de cristal que no es Card */
 @utility vidrio {
   background: var(--vidrio-fondo);
-  backdrop-filter: blur(var(--vidrio-blur)) saturate(140%);
+  backdrop-filter: var(--vidrio-blur);
+  -webkit-backdrop-filter: var(--vidrio-blur);
   border: 1px solid var(--vidrio-borde);
-  box-shadow: var(--sombra-suave);
+  box-shadow: var(--vidrio-brillo), var(--sombra-suave);
 }
 
-/* Tarjeta que se levanta un poco al pasar el mouse: className="vidrio-hover" */
+/* className="vidrio-hover": antes se levantaba; ahora queda quieto */
 @utility vidrio-hover {
-  transition: box-shadow var(--transicion), transform var(--transicion);
-  &:hover { box-shadow: var(--sombra-hover); transform: translateY(-2px); }
+  transition: box-shadow var(--transicion);
 }
 
-/* Animaciones: animate-degradado, animate-flotar, animate-escanear y animate-resaltar */
+/* className="fondo-didemo": degradado azul (por si alguna página lo usa) */
+@utility fondo-didemo {
+  background: linear-gradient(125deg, #0d1f38, #142d4e, #1d4f86, #2563a6, #142d4e, #0d1f38);
+  background-size: 300% 300%;
+}
+
+/* Clases sueltas que usan algunos componentes */
+.sgd-badge-success { background: #dcfce7; color: #166534; }
+.sgd-badge-pending { background: var(--az-suave); color: var(--az-principal-hover); }
+.sgd-hover { transition: box-shadow var(--transicion); }
+
+/* Animaciones: animate-degradado, animate-flotar */
 @theme {
   --animate-degradado: degradado 16s ease-in-out infinite;
   --animate-flotar: flotar 6s ease-in-out infinite;
-  --animate-escanear: escanear 4s ease-in-out infinite;
-  --animate-resaltar: resaltar 4s ease-in-out infinite both;
 
   @keyframes degradado {
     0%, 100% { background-position: 0% 50%; }
@@ -450,917 +287,558 @@ body {
     0%, 100% { transform: translateY(0); }
     50% { transform: translateY(-10px); }
   }
-
-  /* Login: la luz del escáner baja por el documento */
-  @keyframes escanear {
-    0%   { transform: translateY(-100%); }
-    85%, 100% { transform: translateY(0%); }
-  }
-
-  /* Login: el renglón reconocido se "pinta" de izquierda a derecha y luego se apaga */
-  @keyframes resaltar {
-    0%, 8%    { opacity: 1; transform: scaleX(0); }
-    22%, 82%  { opacity: 1; transform: scaleX(1); }
-    95%, 100% { opacity: 0; transform: scaleX(1); }
-  }
 }
 
-/* Fondo con degradado SGD (panel del Login): se usa con la clase fondo-didemo */
-@utility fondo-didemo {
-  background: linear-gradient(125deg, var(--marca-oscuro-2), var(--marca-oscuro), var(--marca-hover), var(--marca), var(--marca-oscuro), var(--marca-oscuro-2));
-  background-size: 300% 300%;
-}
-
-/* ==========================================
-   SGD PREMIUM - COMPONENTES DOCUMENTALES
-   ========================================== */
-
-/* Paneles */
-.sgd-panel {
-  background: rgba(255, 255, 255, 0.76);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  border-radius: 16px;
-  box-shadow:
-    0 2px 8px color-mix(in srgb, var(--marca-oscuro) 3.5%, transparent),
-    0 16px 35px -20px color-mix(in srgb, var(--marca-oscuro) 20%, transparent);
-}
-
-/* Filas de tablas */
-.sgd-table-row {
-  transition:
-    background-color 200ms ease,
-    box-shadow 200ms ease;
-}
-
-.sgd-table-row:hover {
-  background: color-mix(in srgb, var(--marca-suave) 85%, transparent);
-}
-
-/* Encabezados */
-.sgd-table-header {
-  background: color-mix(in srgb, var(--marca-oscuro) 4.5%, transparent);
-  color: var(--marca-oscuro);
-}
-
-/* Botones */
-.sgd-button {
-  background: linear-gradient(
-    135deg,
-    var(--marca-oscuro),
-    var(--marca)
-  );
-  color: white;
-  border-radius: 12px;
-  transition: all 200ms ease;
-}
-
-.sgd-button:hover {
-  filter: brightness(1.08);
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--marca) 20%, transparent);
-}
-
-/* Campos de búsqueda */
-.sgd-input {
-  background: rgba(255, 255, 255, 0.82);
-  border: 1px solid var(--marca-cristal);
-  border-radius: 12px;
-  transition: all 200ms ease;
-}
-
-.sgd-input:focus {
-  border-color: var(--marca);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--marca) 13%, transparent);
-  outline: none;
-}
-
-/* Etiquetas */
-.sgd-badge-success {
-  background: #dcfce7;
-  color: #166534;
-}
-
-.sgd-badge-pending {
-  background: var(--marca-suave);
-  color: var(--marca-hover);
-}
-
-/* Movimiento sutil */
-.sgd-hover {
-  transition:
-    transform 200ms ease,
-    box-shadow 200ms ease;
-}
-
-.sgd-hover:hover {
-  transform: translateY(-2px);
-}
 
 /* =========================================================
-   SGD PREMIUM — Glassmorphism empresarial para páginas internas
-   Reutiliza los componentes existentes de shadcn/ui.
+   4. FONDO Y ÁREA DE TRABAJO
    ========================================================= */
-:root {
-  --sgd-emerald:var(--marca-oscuro);
-  --sgd-mint:var(--marca-acento);
-  --sgd-surface:rgba(255,255,255,.78);
-}
 body {
   background:
-    radial-gradient(ellipse 55% 45% at 92% 6%,color-mix(in srgb, var(--marca-acento) 19%, transparent),transparent 78%),
-    radial-gradient(ellipse 45% 55% at 4% 85%,color-mix(in srgb, var(--marca) 9%, transparent),transparent 78%),
-    var(--marca-fondo);
-  background-attachment:fixed;
-}
-.sgd-workspace {position:relative;isolation:isolate;}
-.sgd-workspace::before {
-  content:"";position:fixed;z-index:-1;pointer-events:none;
-  top:10%;right:2%;width:min(48vw,650px);height:min(48vw,650px);
-  border-radius:50%;background:color-mix(in srgb, var(--marca-acento) 13%, transparent);filter:blur(85px);
-}
-.sgd-workspace :is([data-slot="card"]:not([class*="bg-gradient"]),.vidrio) {
-  background:var(--sgd-surface);
-  border:1px solid rgba(255,255,255,.82);
-  box-shadow:0 10px 35px -22px color-mix(in srgb, var(--marca-oscuro) 23%, transparent),0 2px 8px color-mix(in srgb, var(--marca-oscuro) 3.5%, transparent);
-  backdrop-filter:blur(16px) saturate(135%);
-  -webkit-backdrop-filter:blur(16px) saturate(135%);
-  border-radius:18px;
-}
-.sgd-workspace [data-slot="card"] {transition:box-shadow .22s ease,transform .22s ease;}
-.sgd-workspace [data-slot="card"]:hover {box-shadow:0 18px 45px -24px color-mix(in srgb, var(--marca-oscuro) 30%, transparent);}
-.sgd-workspace :is([data-slot="table-container"],[data-slot="table"]) {border-radius:12px;}
-.sgd-workspace [data-slot="table-header"] {background:color-mix(in srgb, var(--marca-oscuro) 4.5%, transparent);}
-.sgd-workspace [data-slot="table-head"] {color:var(--marca-oscuro);font-size:.73rem;font-weight:700;letter-spacing:.025em;}
-.sgd-workspace [data-slot="table-row"] {transition:background-color .18s ease;}
-.sgd-workspace [data-slot="table-row"]:hover {background:color-mix(in srgb, var(--marca-suave) 72%, transparent);}
-.sgd-workspace :is([data-slot="input"],[data-slot="textarea"],[data-slot="select-trigger"]) {
-  background:rgba(255,255,255,.84);border-color:color-mix(in srgb, var(--marca) 17%, transparent);
-  border-radius:11px;
-}
-.sgd-workspace :is([data-slot="input"],[data-slot="textarea"],[data-slot="select-trigger"]):focus-visible {
-  --tw-ring-color:color-mix(in srgb, var(--marca) 35%, transparent);border-color:var(--marca);
-}
-.sgd-workspace [data-slot="badge"] {border-radius:999px;}
-.sgd-workspace [data-slot="button"] {transition:filter .18s ease,transform .18s ease,box-shadow .18s ease;}
-.sgd-workspace [data-slot="button"]:hover:not(:disabled) {filter:brightness(1.035);}
-@media(prefers-reduced-motion:reduce){
- .sgd-workspace [data-slot="card"],.sgd-workspace [data-slot="table-row"],.sgd-workspace [data-slot="button"]{transition:none}
-}
-
-/* Portals de shadcn: dialogs, popovers, dropdowns */
-[data-slot="dialog-content"],[data-slot="alert-dialog-content"],[data-slot="popover-content"],[data-slot="dropdown-menu-content"] {
-  background:rgba(255,255,255,.94);
-  border:1px solid rgba(255,255,255,.8);
-  box-shadow:0 24px 65px -25px color-mix(in srgb, var(--marca-oscuro) 28%, transparent);
-  backdrop-filter:blur(20px);
-  -webkit-backdrop-filter:blur(20px);
-}
-
-/* ============================================
-   DIDEMO — AURORA GRAFITO
-   TEMA PARA LAS PÁGINAS INTERNAS
-   ============================================ */
-
-:root {
-  /* Marca */
-  --marca: #d90000;
-  --marca-hover: #a80000;
-  --marca-acento: #d90000;
-
-  /* Grafito */
-  --marca-oscuro: #18181b;
-  --marca-oscuro-2: #303036;
-  --marca-suave: #f4f4f5;
-  --marca-fondo: #f4f4f5;
-  --marca-fondo-2: #e8ebf0;
-  --marca-cristal: #e8ebf0;
-
-  /* Compatibilidad con colores anteriores */
-  --sgd-esmeralda: #18181b;
-  --sgd-esmeralda-2: #303036;
-  --sgd-teal: #d90000;
-  --sgd-texto: #18181b;
-  --sgd-texto-2: #71717a;
-
-  /* Escala roja */
-  --marca-50: #fff4f4;
-  --marca-100: #ffe5e5;
-  --marca-200: #ffcaca;
-  --marca-300: #ffa2a2;
-  --marca-400: #ff6969;
-  --marca-500: #ed3030;
-  --marca-600: #d90000;
-  --marca-700: #a80000;
-  --marca-800: #850000;
-  --marca-900: #610000;
-
-  /* Glassmorphism */
-  --vidrio-fondo: rgba(255, 255, 255, 0.76);
-  --vidrio-borde: rgba(255, 255, 255, 0.85);
-  --vidrio-blur: 20px;
-
-  --sombra-suave:
-    0 10px 36px rgba(24, 24, 27, 0.07);
-
-  --sombra-hover:
-    0 16px 44px rgba(24, 24, 27, 0.12);
-
-  /* shadcn/ui */
-  --background: #f4f4f5;
-  --foreground: #18181b;
-
-  --card: rgba(255, 255, 255, 0.78);
-  --card-foreground: #18181b;
-
-  --popover: rgba(255, 255, 255, 0.96);
-  --popover-foreground: #18181b;
-
-  --primary: #303036;
-  --primary-foreground: #ffffff;
-
-  --secondary: #e8ebf0;
-  --secondary-foreground: #303036;
-
-  --accent: #e8ebf0;
-  --accent-foreground: #18181b;
-
-  --muted: #e8ebf0;
-  --muted-foreground: #71717a;
-
-  --border: #e1e4e9;
-  --input: #e1e4e9;
-  --ring: #71717a;
-
-  /* Sidebar */
-  --sidebar: #18181b;
-  --sidebar-foreground: #f4f4f5;
-  --sidebar-primary: #d90000;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #303036;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgba(255, 255, 255, 0.12);
-  --sidebar-ring: #71717a;
-}
-
-/* ============================================
-   FONDO GENERAL
-   ============================================ */
-
-body {
-  background:
-    radial-gradient(
-      ellipse at 88% 7%,
-      rgba(161, 161, 170, 0.20),
-      transparent 55%
-    ),
-    radial-gradient(
-      ellipse at 5% 90%,
-      rgba(113, 113, 122, 0.12),
-      transparent 45%
-    ),
-    #f4f4f5;
-
+    radial-gradient(1000px 600px at 85% -10%, rgba(255, 255, 255, 0.9), transparent 60%),
+    radial-gradient(900px 700px at 100% 100%, rgba(37, 99, 166, 0.12), transparent 60%),
+    radial-gradient(700px 500px at 30% 60%, rgba(139, 176, 218, 0.14), transparent 65%),
+    linear-gradient(160deg, #eef3f9 0%, #e4ecf5 100%);
   background-attachment: fixed;
+  color: var(--az-texto);
 }
-
-/* ============================================
-   ÁREA DE TRABAJO
-   ============================================ */
 
 .sgd-workspace {
   position: relative;
-
-  background:
-    radial-gradient(
-      ellipse at 85% 5%,
-      rgba(161, 161, 170, 0.14),
-      transparent 65%
-    );
+  isolation: isolate;
+  font-size: 14px;
 }
 
-/* ============================================
-   TARJETAS DE CRISTAL
-   ============================================ */
-
-/* :not(...) = las tarjetas con degradado propio (las 4 del Inicio) conservan su color */
-.sgd-workspace [data-slot="card"]:not([class*="bg-gradient"]) {
-  background: rgba(255, 255, 255, 0.76);
-
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  border-radius: 18px;
-
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-
-  box-shadow:
-    0 10px 36px rgba(24, 24, 27, 0.07);
-
-  transition:
-    box-shadow 220ms ease,
-    border-color 220ms ease;
+[data-slot="sidebar-inset"] > main {
+  max-width: 1320px;
+  padding: 16px 20px 32px 16px;
 }
 
-.sgd-workspace [data-slot="card"]:hover {
-  box-shadow:
-    0 16px 44px rgba(24, 24, 27, 0.12);
+
+/* =========================================================
+   5. HEADER: barra de cristal flotante
+   ========================================================= */
+[data-slot="sidebar-inset"] > header {
+  top: 12px;
+  height: 46px;
+  margin: 12px 20px 0 16px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: var(--vidrio-blur);
+  -webkit-backdrop-filter: var(--vidrio-blur);
+  box-shadow: var(--vidrio-brillo), 0 8px 24px -16px rgba(20, 45, 78, 0.25);
 }
 
-/* ============================================
-   TABLAS
-   ============================================ */
-
-.sgd-workspace [data-slot="table-header"] {
-  background: rgba(113, 113, 122, 0.07);
+/* Botón para contraer el menú */
+[data-slot="sidebar-inset"] > header [data-slot="sidebar-trigger"] {
+  color: var(--az-marino);
+  border-radius: 8px;
 }
 
-.sgd-workspace [data-slot="table-head"] {
-  color: #303036;
+[data-slot="sidebar-inset"] > header [data-slot="sidebar-trigger"]:hover {
+  background: var(--az-fondo);
+  color: var(--az-principal);
+}
+
+/* Línea vertical entre el botón y la ruta */
+[data-slot="sidebar-inset"] > header > div[aria-hidden="true"] {
+  height: 20px;
+  background: var(--az-gris);
+}
+
+/* Ruta */
+[data-slot="sidebar-inset"] > header nav[aria-label="Ruta"] ol {
+  gap: 4px;
+  font-size: 13px;
+}
+
+[data-slot="sidebar-inset"] > header nav[aria-label="Ruta"] li {
+  gap: 4px;
+  color: var(--az-texto-2);
+}
+
+[data-slot="sidebar-inset"] > header nav[aria-label="Ruta"] a {
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--az-texto-2);
+  transition: color var(--transicion), background-color var(--transicion);
+}
+
+[data-slot="sidebar-inset"] > header nav[aria-label="Ruta"] a:hover {
+  background: var(--az-fondo);
+  color: var(--az-principal);
+}
+
+[data-slot="sidebar-inset"] > header nav[aria-label="Ruta"] svg {
+  width: 14px;
+  height: 14px;
+  color: #b4bfcc;
+}
+
+/* Página actual */
+[data-slot="sidebar-inset"] > header nav[aria-label="Ruta"] [aria-current="page"] {
+  padding: 2px 6px;
+  color: var(--az-marino);
   font-weight: 700;
 }
 
+
+/* =========================================================
+   6. MENÚ LATERAL: azul marino, activo en azul brillante
+   ========================================================= */
+[data-slot="sidebar-inner"] {
+  position: relative;
+  overflow: hidden;
+  border: none;
+  border-radius: 0;
+  background:
+    radial-gradient(400px 300px at 100% 100%, rgba(37, 99, 166, 0.35), transparent 70%),
+    linear-gradient(180deg, #10264a 0%, #143260 100%);
+}
+
+[data-slot="sidebar"][data-mobile="true"] { background: var(--az-marino); }
+
+/* Logo */
+[data-slot="sidebar-content"] > div:first-child {
+  margin: 14px 12px 6px;
+  padding: 6px 4px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* Títulos de grupo */
+[data-slot="sidebar-group-label"] {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* Opciones */
+[data-slot="sidebar-menu-button"],
+[data-slot="sidebar-menu-sub-button"] {
+  height: 32px;
+  border-radius: 8px;
+  font-size: 13.5px;
+}
+
+[data-slot="sidebar-menu-button"],
+[data-slot="sidebar-menu-sub-button"],
+[data-slot="sidebar-menu-action"] {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+[data-slot="sidebar-menu-button"] svg,
+[data-slot="sidebar-menu-action"] svg { color: rgba(255, 255, 255, 0.65); }
+
+[data-slot="sidebar-menu-button"]:hover,
+[data-slot="sidebar-menu-sub-button"]:hover,
+[data-slot="sidebar-menu-action"]:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+[data-slot="sidebar-menu-sub"] { border-color: rgba(255, 255, 255, 0.15); }
+
+/* Activo: píldora azul */
+[data-slot="sidebar-menu-button"][data-active="true"],
+[data-slot="sidebar-menu-sub-button"][data-active="true"] {
+  background: linear-gradient(90deg, #2563a6 0%, #2f74bf 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 8px 20px -8px rgba(37, 99, 166, 0.8);
+}
+
+[data-slot="sidebar-menu-button"][data-active="true"] svg { color: #ffffff; }
+[data-slot="sidebar-menu-button"][data-active="true"]::before { display: none; }
+
+/* Usuario (abajo) */
+[data-slot="sidebar-footer"] { border-color: rgba(255, 255, 255, 0.12); }
+
+[data-slot="sidebar-footer"] [data-slot="sidebar-menu-button"] {
+  height: auto;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #ffffff;
+}
+
+[data-slot="sidebar-footer"] [data-slot="sidebar-menu-button"]:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-slot="sidebar-footer"] [data-slot="sidebar-menu-button"] span span:last-child,
+[data-slot="sidebar-footer"] [data-slot="sidebar-menu-button"] svg {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+[data-slot="sidebar-footer"] [data-slot="avatar-fallback"] {
+  border-radius: 999px;
+  background: var(--az-principal);
+  color: #ffffff;
+}
+
+
+/* =========================================================
+   7. TIPOGRAFÍA
+   ========================================================= */
+.sgd-workspace,
+.sgd-workspace h1,
+.sgd-workspace h2,
+.sgd-workspace h3,
+.sgd-workspace .font-display {
+  font-family: 'Inter Variable', Arial, sans-serif;
+  letter-spacing: -0.011em;
+}
+
+.sgd-workspace h1 {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: var(--az-texto);
+}
+
+.sgd-workspace h2 {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--az-texto);
+}
+
+.sgd-workspace .font-display { font-weight: 600; }
+
+
+/* =========================================================
+   8. TARJETAS: cristal blanco
+   ========================================================= */
+.sgd-workspace [data-slot="card"]:not([class*="bg-gradient"]),
+.sgd-workspace .vidrio,
+.sgd-panel {
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.6) 100%);
+  backdrop-filter: var(--vidrio-blur);
+  -webkit-backdrop-filter: var(--vidrio-blur);
+  box-shadow: inset 0 1px 0 #ffffff, var(--sombra-suave);
+  transition: border-color var(--transicion), box-shadow var(--transicion);
+}
+
+.sgd-workspace [data-slot="card"]:not([class*="bg-gradient"]):hover {
+  border-color: #ffffff;
+  box-shadow: inset 0 1px 0 #ffffff, var(--sombra-hover);
+}
+
+.sgd-workspace [data-slot="card-header"] { border-color: rgba(220, 227, 235, 0.6); }
+
+.sgd-workspace [data-slot="card-title"] {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--az-texto);
+}
+
+.sgd-workspace [data-slot="card-description"] {
+  font-size: 13px;
+  color: var(--az-texto-2);
+}
+
+/* Números grandes del resumen */
+.sgd-workspace [data-slot="card"] .text-4xl {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--az-texto);
+}
+
+/* Íconos de las tarjetas: círculos azul claro (ámbar y verde se respetan) */
+.sgd-workspace [data-slot="card"] .rounded-xl.grid.place-items-center {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 12px -6px rgba(20, 45, 78, 0.25);
+}
+
+.sgd-workspace [data-slot="card"] .rounded-xl.grid.place-items-center:not([class*="amber"]):not([class*="emerald"]) {
+  background: rgba(234, 241, 249, 0.95);
+  color: var(--az-principal);
+}
+
+.sgd-workspace [data-slot="card"] .rounded-xl.grid.place-items-center svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Etiquetas redondas ("Actualizado", "Últimos 30 días") */
+.sgd-workspace .rounded-full.border {
+  border-color: rgba(220, 227, 235, 0.9);
+  background: rgba(255, 255, 255, 0.75);
+  color: var(--az-texto);
+}
+
+
+/* =========================================================
+   9. BANNER DE INICIO: azul con figura
+   ========================================================= */
+.sgd-banner-cristal {
+  padding: 28px 32px !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  background: linear-gradient(110deg, #142d4e 0%, #1d4577 55%, #2563a6 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 18px 40px -20px rgba(20, 45, 78, 0.55);
+  color: #ffffff;
+}
+
+.sgd-banner-cristal::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 40%);
+}
+
+.sgd-banner-cristal h1 {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.sgd-banner-cristal p {
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.sgd-banner-cristal .text-marca-100 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* "Buscar": cristal con texto blanco */
+.sgd-workspace .sgd-banner-cristal [data-slot="button"][data-variant="outline"] {
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.sgd-workspace .sgd-banner-cristal [data-slot="button"][data-variant="outline"]:hover {
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+/* "Subir documento": blanco con texto azul marino */
+.sgd-workspace .sgd-banner-cristal [data-slot="button"][data-variant="default"] {
+  height: 40px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--az-marino);
+  font-weight: 600;
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.45);
+}
+
+.sgd-workspace .sgd-banner-cristal [data-slot="button"][data-variant="default"]:hover {
+  background: var(--az-suave);
+  color: var(--az-marino);
+}
+
+@media (max-width: 640px) {
+  .sgd-banner-cristal { padding: 22px 20px !important; }
+  .sgd-banner-cristal h1 { font-size: 26px; }
+}
+
+
+/* =========================================================
+   10. TABLAS
+   ========================================================= */
+.sgd-workspace :is([data-slot="table-container"], [data-slot="table"]) { border-radius: 12px; }
+
+.sgd-workspace [data-slot="table-header"],
+.sgd-table-header {
+  background: rgba(245, 247, 250, 0.6);
+}
+
+.sgd-workspace [data-slot="table-head"] {
+  height: 36px;
+  color: var(--az-texto-3);
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .sgd-workspace [data-slot="table-row"] {
-  transition: background-color 180ms ease;
+  border-color: rgba(220, 227, 235, 0.7);
+  transition: background-color var(--transicion);
 }
 
-.sgd-workspace [data-slot="table-row"]:hover {
-  background: rgba(228, 228, 231, 0.42);
+.sgd-workspace [data-slot="table-row"]:hover,
+.sgd-table-row:hover {
+  background: rgba(234, 241, 249, 0.55);
 }
 
-/* ============================================
-   FORMULARIOS
-   ============================================ */
+.sgd-workspace [data-slot="table-cell"] {
+  padding-top: 9px;
+  padding-bottom: 9px;
+  font-size: 13px;
+}
 
+
+/* =========================================================
+   11. CAMPOS Y BOTONES
+   ========================================================= */
 .sgd-workspace [data-slot="input"],
 .sgd-workspace [data-slot="textarea"],
 .sgd-workspace [data-slot="select-trigger"] {
-  background: rgba(255, 255, 255, 0.87);
-
-  border: 1px solid rgba(113, 113, 122, 0.20);
-  border-radius: 11px;
+  border: 1px solid var(--vidrio-borde);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: none;
+  font-size: 13.5px;
+  transition: border-color var(--transicion), box-shadow var(--transicion);
 }
 
 .sgd-workspace [data-slot="input"]:focus-visible,
 .sgd-workspace [data-slot="textarea"]:focus-visible,
 .sgd-workspace [data-slot="select-trigger"]:focus-visible {
-  border-color: #71717a;
-  outline-color: #71717a;
+  border-color: var(--az-principal);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 166, 0.14);
 }
 
-/* ============================================
-   BOTONES GRAFITO
-   ============================================ */
+.sgd-workspace [data-slot="button"] {
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: background-color var(--transicion), border-color var(--transicion), color var(--transicion);
+}
 
-.sgd-workspace
-[data-slot="button"][data-variant="default"] {
-  background: #303036;
+/* Principal: degradado azul */
+.sgd-workspace [data-slot="button"][data-variant="default"] {
+  border-radius: 10px;
+  background: linear-gradient(90deg, #1d4f86 0%, #2563a6 100%);
   color: #ffffff;
+  box-shadow: 0 8px 18px -10px rgba(37, 99, 166, 0.75);
 }
 
-.sgd-workspace
-[data-slot="button"][data-variant="default"]:hover {
-  background: #18181b;
+.sgd-workspace [data-slot="button"][data-variant="default"]:hover {
+  background: linear-gradient(90deg, #173f6a 0%, #1d4f86 100%);
 }
 
-/* ============================================
-   SIDEBAR GRAFITO
-   ============================================ */
-
-[data-slot="sidebar-inner"] {
-  background: linear-gradient(
-    180deg,
-    #18181b 0%,
-    #303036 100%
-  );
+/* Secundario: cristal blanco */
+.sgd-workspace [data-slot="button"][data-variant="outline"] {
+  border-color: var(--vidrio-borde);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--az-texto);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
-/* ============================================
-   VENTANAS Y MENÚS
-   ============================================ */
+.sgd-workspace [data-slot="button"][data-variant="outline"]:hover {
+  background: #ffffff;
+  color: var(--az-texto);
+}
 
+.sgd-workspace [data-slot="button"][data-variant="ghost"]:hover { background: var(--az-hover); }
+
+/* Etiquetas de estado */
+.sgd-workspace [data-slot="badge"] {
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+
+/* =========================================================
+   12. MENÚS, SELECTS Y MODALES
+   ========================================================= */
+[data-slot="dropdown-menu-content"],
+[data-slot="select-content"],
+[data-slot="popover-content"] {
+  border: 1px solid var(--vidrio-borde);
+  border-radius: 8px;
+  background: var(--vidrio-fuerte);
+  backdrop-filter: var(--vidrio-blur);
+  -webkit-backdrop-filter: var(--vidrio-blur);
+  box-shadow: var(--vidrio-brillo), 0 16px 40px -18px rgba(20, 45, 78, 0.3);
+  font-size: 13px;
+}
+
+[data-slot="dropdown-menu-item"],
+[data-slot="select-item"] {
+  border-radius: 5px;
+  font-size: 13px;
+}
+
+/* Lista del select: las opciones largas se ven completas */
+[data-slot="select-content"] { max-width: min(92vw, 520px); }
+[data-slot="select-item"] { white-space: normal; }
+
+/* Valor del select: si no cabe, se corta con "…" */
+[data-slot="select-trigger"] [data-slot="select-value"] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+/* Fondo detrás de un modal */
+[data-slot="dialog-overlay"],
+[data-slot="alert-dialog-overlay"],
+[data-slot="sheet-overlay"] {
+  background: rgba(20, 45, 78, 0.22);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+/* Modal */
 [data-slot="dialog-content"],
-[data-slot="alert-dialog-content"],
-[data-slot="popover-content"],
-[data-slot="dropdown-menu-content"] {
-  background: rgba(255, 255, 255, 0.95);
-
-  border: 1px solid rgba(255, 255, 255, 0.85);
-
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-
-  box-shadow:
-    0 24px 65px rgba(24, 24, 27, 0.14);
+[data-slot="alert-dialog-content"] {
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 10px;
+  background: var(--vidrio-fuerte);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: var(--vidrio-brillo), 0 24px 60px -24px rgba(20, 45, 78, 0.4);
 }
 
-/* ============================================
-   ACCESIBILIDAD
-   ============================================ */
+[data-slot="dialog-title"],
+[data-slot="alert-dialog-title"] {
+  font-family: 'Inter Variable', Arial, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+}
 
+/* Que ningún campo se salga del modal */
+[data-slot="dialog-content"] *,
+[data-slot="alert-dialog-content"] * { min-width: 0; }
+
+[data-slot="dialog-content"] [data-slot="input"],
+[data-slot="dialog-content"] [data-slot="select-trigger"],
+[data-slot="dialog-content"] textarea { max-width: 100%; }
+
+
+/* =========================================================
+   ACCESIBILIDAD: sin transiciones si la persona lo pidió
+   ========================================================= */
 @media (prefers-reduced-motion: reduce) {
   .sgd-workspace [data-slot="card"],
   .sgd-workspace [data-slot="table-row"],
   .sgd-workspace [data-slot="button"] {
     transition: none;
   }
-}
-
-/* =========================================================
-   DIDEMO — TEMA ROJO INSTITUCIONAL (páginas internas)
-   Va al FINAL: le gana a "AURORA GRAFITO" y a los bloques anteriores.
-   Sidebar rojo vino · fondo blanco rosado · tarjetas blancas
-   botones rojos · tablas limpias
-   ========================================================= */
-
-:root {
-  /* Marca */
-  --marca: #d42a20;          /* rojo de botones y acciones */
-  --marca-hover: #b01e17;
-  --marca-oscuro: #7a1010;   /* rojo vino: sidebar, títulos */
-  --marca-oscuro-2: #5c0b0b;
-  --marca-acento: #ff8f85;   /* menú activo, indicadores */
-  --marca-suave: #fdecec;    /* fondos de íconos, hover de filas */
-  --marca-fondo: #fcf6f6;
-  --marca-fondo-2: #f8ebeb;
-  --marca-cristal: #f1dede;
-
-  /* Escala roja para bg-marca-50, text-marca-700, etc. */
-  --marca-50: #fef3f2;
-  --marca-100: #fde3e1;
-  --marca-200: #fbcac6;
-  --marca-300: #f7a39c;
-  --marca-400: #ef6f64;
-  --marca-500: #e2463b;
-  --marca-600: #d42a20;
-  --marca-700: #b01e17;
-  --marca-800: #8a1414;
-  --marca-900: #6b0f0f;
-
-  /* Compatibilidad con nombres anteriores */
-  --sgd-esmeralda: #7a1010;
-  --sgd-esmeralda-2: #5c0b0b;
-  --sgd-teal: #d42a20;
-  --sgd-texto: #2b1a1a;
-  --sgd-texto-2: #8a7470;
-
-  /* Superficies */
-  --vidrio-fondo: rgba(255, 255, 255, 0.92);
-  --vidrio-borde: #f3e3e3;
-  --vidrio-blur: 12px;
-  --sombra-suave: 0 1px 2px rgba(122, 16, 16, 0.04), 0 10px 28px -12px rgba(122, 16, 16, 0.14);
-  --sombra-hover: 0 2px 4px rgba(122, 16, 16, 0.05), 0 16px 36px -14px rgba(122, 16, 16, 0.22);
-
-  /* shadcn/ui */
-  --background: #fcf6f6;
-  --foreground: #2b1a1a;
-  --card: rgba(255, 255, 255, 0.94);
-  --card-foreground: #2b1a1a;
-  --popover: #ffffff;
-  --popover-foreground: #2b1a1a;
-  --primary: #d42a20;
-  --primary-foreground: #ffffff;
-  --secondary: #fdecec;
-  --secondary-foreground: #7a1010;
-  --accent: #fdecec;
-  --accent-foreground: #7a1010;
-  --muted: #f7eeee;
-  --muted-foreground: #8a7470;
-  --border: #f1dede;
-  --input: #ead5d5;
-  --ring: #d42a20;
-
-  /* Sidebar rojo vino */
-  --sidebar: #7a1010;
-  --sidebar-foreground: #ffffff;
-  --sidebar-primary: #ffffff;
-  --sidebar-primary-foreground: #7a1010;
-  --sidebar-accent: rgba(255, 255, 255, 0.14);
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgba(255, 255, 255, 0.12);
-  --sidebar-ring: #ffb4ab;
-}
-
-/* Fondo general: blanco con un rosado muy suave */
-body {
-  background:
-    radial-gradient(ellipse 60% 45% at 95% 0%, rgba(212, 42, 32, 0.08), transparent 70%),
-    radial-gradient(ellipse 50% 50% at 0% 100%, rgba(212, 42, 32, 0.05), transparent 70%),
-    #fcf6f6;
-  background-attachment: fixed;
-}
-
-.sgd-workspace { background: transparent; }
-.sgd-workspace::before {   background: rgba(230, 60, 45, 0.02); }
-
-/* Sidebar: degradado rojo vino */
-[data-slot="sidebar-inner"] {
-  background: linear-gradient(180deg, #8b1414 0%, #741010 55%, #5c0b0b 100%);
-}
-
-/* Tarjeta del usuario abajo del menú */
-[data-slot="sidebar-footer"] [data-slot="sidebar-menu-button"] {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-}
-
-/* Barra superior: blanca y limpia */
-[data-slot="sidebar-inset"] > header {
-  background: rgba(255, 255, 255, 0.85);
-  border-bottom-color: #f3e3e3;
-}
-
-/* Tarjetas blancas con sombra rojiza suave (las que tienen degradado propio se respetan) */
-.sgd-workspace [data-slot="card"]:not([class*="bg-gradient"]) {
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid #f3e3e3;
-  border-radius: 16px;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 1px 2px rgba(122, 16, 16, 0.04), 0 10px 28px -12px rgba(122, 16, 16, 0.14);
-}
-
-.sgd-workspace [data-slot="card"]:not([class*="bg-gradient"]):hover {
-  box-shadow: 0 2px 4px rgba(122, 16, 16, 0.05), 0 16px 36px -14px rgba(122, 16, 16, 0.2);
-}
-
-/* Tablas */
-.sgd-workspace [data-slot="table-header"],
-.sgd-table-header {
-  background: #fbf2f2;
-}
-
-.sgd-workspace [data-slot="table-head"] {
-  color: #4a1d1d;
-  font-weight: 600;
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 0.8rem;
-}
-
-.sgd-workspace [data-slot="table-row"] {
-  border-color: #f5e6e6;
-}
-
-.sgd-workspace [data-slot="table-row"]:hover,
-.sgd-table-row:hover {
-  background: #fdf1f1;
-}
-
-/* Campos */
-.sgd-workspace [data-slot="input"],
-.sgd-workspace [data-slot="textarea"],
-.sgd-workspace [data-slot="select-trigger"] {
-  background: #ffffff;
-  border: 1px solid #ead5d5;
-  border-radius: 10px;
-}
-
-.sgd-workspace [data-slot="input"]:focus-visible,
-.sgd-workspace [data-slot="textarea"]:focus-visible,
-.sgd-workspace [data-slot="select-trigger"]:focus-visible {
-  border-color: #d42a20;
-  outline-color: #d42a20;
-  box-shadow: 0 0 0 3px rgba(212, 42, 32, 0.15);
-}
-
-/* Botones principales en rojo (como "Nuevo documento") */
-.sgd-workspace [data-slot="button"][data-variant="default"] {
-  background: #d42a20;
-  color: #ffffff;
-  box-shadow: 0 6px 16px -6px rgba(212, 42, 32, 0.55);
-}
-
-.sgd-workspace [data-slot="button"][data-variant="default"]:hover {
-  background: #b01e17;
-}
-
-/* Botones secundarios: blancos con borde suave */
-.sgd-workspace [data-slot="button"][data-variant="outline"] {
-  background: #ffffff;
-  border-color: #ead5d5;
-}
-
-.sgd-workspace [data-slot="button"][data-variant="outline"]:hover {
-  background: #fdf1f1;
-}
-
-/* Ventanas y menús */
-[data-slot="dialog-content"],
-[data-slot="alert-dialog-content"],
-[data-slot="popover-content"],
-[data-slot="dropdown-menu-content"] {
-  background: #ffffff;
-  border: 1px solid #f3e3e3;
-  box-shadow: 0 24px 60px -20px rgba(122, 16, 16, 0.25);
-}
-
-[data-slot="dialog-overlay"],
-[data-slot="alert-dialog-overlay"],
-[data-slot="sheet-overlay"] {
-  background: rgba(60, 10, 10, 0.28);
-}
-
-/* =========================================================
-   SIDEBAR DE CRISTAL (glassmorphism)
-   ========================================================= */
-
-/* Abierto: el menú queda como una tarjeta flotante con margen */
-[data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-container"] {
-  padding: 10px 0 10px 10px;
-  border: none;
-}
-
-/* El panel de cristal rojo */
-[data-slot="sidebar-inner"] {
-  position: relative;
-  overflow: hidden;
-  border-radius: 22px;
-  background: linear-gradient(
-    180deg,
-    rgba(122, 14, 14, 0.9) 0%,
-    rgba(96, 10, 10, 0.9) 55%,
-    rgba(62, 6, 6, 0.94) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    inset 1px 0 0 rgba(255, 255, 255, 0.12),
-    0 20px 50px -18px rgba(90, 10, 10, 0.55);
-}
-
-/* Colapsado (solo íconos): sin esquinas para que quepa */
-[data-slot="sidebar"][data-state="collapsed"] [data-slot="sidebar-inner"] {
-  border-radius: 0;
-}
-
-/* Brillo de cristal arriba y luz suave abajo */
-[data-slot="sidebar-inner"]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 35%),
-    radial-gradient(260px 200px at 100% 100%, rgba(255, 140, 120, 0.25), transparent 70%);
-}
-
-[data-slot="sidebar-inner"] > * { position: relative; }
-
-/* Elemento activo: píldora de cristal */
-[data-slot="sidebar-menu-button"][data-active="true"],
-[data-slot="sidebar-menu-sub-button"][data-active="true"] {
-  background: rgba(255, 255, 255, 0.18) !important;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
-}
-
-/* Tarjeta del usuario: cristal */
-[data-slot="sidebar-footer"] [data-slot="sidebar-menu-button"] {
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-/* Celular: el menú sale como panel lateral, también de cristal */
-[data-slot="sidebar"][data-mobile="true"] {
-  background: linear-gradient(180deg, rgba(122, 14, 14, 0.94), rgba(62, 6, 6, 0.96));
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-}
-
-/* Botones de cristal sobre fondo rojo (banner de Inicio) */
-.sgd-workspace [data-slot="button"][data-variant="outline"][class*="text-white"] {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.35);
-}
-
-.sgd-workspace [data-slot="button"][data-variant="outline"][class*="text-white"]:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-/* =========================================================
-   GLASSMORPHISM EN TODAS LAS PÁGINAS
-   Va al final: convierte en cristal tarjetas, tablas, campos,
-   barra superior, menús y ventanas de todo el sistema.
-   ========================================================= */
-
-/* ---- Fondo con color (el cristal necesita algo detrás) ---- */
-body {
-  background:
-    radial-gradient(380px 360px at 0% 12%, rgba(212, 42, 32, 0.35), transparent 70%),
-    radial-gradient(340px 380px at 2% 70%, rgba(122, 16, 16, 0.38), transparent 70%),
-    radial-gradient(700px 520px at 100% 0%, rgba(212, 42, 32, 0.02), transparent 70%),
-    radial-gradient(600px 500px at 60% 110%, rgba(255, 120, 100, 0.02), transparent 70%),
-    linear-gradient(160deg, #ffffff 0%, #fdfafa 100%);
-  background-attachment: fixed;
-}
-
-/* Dos luces rojas grandes que flotan despacio detrás del contenido */
-.sgd-workspace::before,
-.sgd-workspace::after {
-  content: "";
-  position: fixed;
-  z-index: -1;
-  pointer-events: none;
-  border-radius: 50%;
-  filter: blur(70px);
-}
-
-.sgd-workspace::before {
-  top: 8%;
-  right: 4%;
-  width: min(42vw, 560px);
-  height: min(42vw, 560px);
-  background: rgba(230, 60, 45, 0.02);
-  animation: sgd-luz-a 24s ease-in-out infinite alternate;
-}
-
-.sgd-workspace::after {
-  bottom: -10%;
-  left: 30%;
-  width: min(38vw, 500px);
-  height: min(38vw, 500px);
-  background: rgba(150, 20, 20, 0.02);
-  animation: sgd-luz-b 30s ease-in-out infinite alternate;
-}
-
-@keyframes sgd-luz-a {
-  from { transform: translate(0, 0) scale(1); }
-  to   { transform: translate(-120px, 90px) scale(1.15); }
-}
-
-@keyframes sgd-luz-b {
-  from { transform: translate(0, 0) scale(1); }
-  to   { transform: translate(140px, -80px) scale(0.9); }
-}
-
-/* ---- Barra superior de cristal ---- */
-[data-slot="sidebar-inset"] > header {
-  background: rgba(255, 255, 255, 0.5);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.65);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  box-shadow: 0 8px 30px -18px rgba(122, 16, 16, 0.35);
-}
-
-/* ---- Tarjetas de cristal (las de degradado propio se respetan) ---- */
-.sgd-workspace [data-slot="card"]:not([class*="bg-gradient"]),
-.sgd-workspace .vidrio,
-.sgd-panel {
-  background: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  border-radius: 18px;
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    0 12px 32px -14px rgba(122, 16, 16, 0.25);
-}
-
-.sgd-workspace [data-slot="card"]:not([class*="bg-gradient"]):hover {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    0 18px 40px -16px rgba(122, 16, 16, 0.32);
-}
-
-/* Las tarjetas con degradado rojo (banner, destacados) también llevan borde de cristal */
-.sgd-workspace [class*="bg-gradient"] {
-  border-color: rgba(255, 255, 255, 0.35);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 18px 45px -20px rgba(122, 16, 16, 0.55);
-}
-
-/* ---- Tablas ---- */
-.sgd-workspace [data-slot="table-header"],
-.sgd-table-header {
-  background: rgba(255, 255, 255, 0.4);
-}
-
-.sgd-workspace [data-slot="table-row"] {
-  border-color: rgba(122, 16, 16, 0.08);
-}
-
-.sgd-workspace [data-slot="table-row"]:hover,
-.sgd-table-row:hover {
-  background: rgba(255, 255, 255, 0.55);
-}
-
-/* ---- Campos y selects de cristal ---- */
-.sgd-workspace [data-slot="input"],
-.sgd-workspace [data-slot="textarea"],
-.sgd-workspace [data-slot="select-trigger"],
-[data-slot="sidebar-inset"] > header [data-slot="input"] {
-  background: rgba(255, 255, 255, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: inset 0 1px 2px rgba(122, 16, 16, 0.06);
-}
-
-.sgd-workspace [data-slot="input"]:focus-visible,
-.sgd-workspace [data-slot="textarea"]:focus-visible,
-.sgd-workspace [data-slot="select-trigger"]:focus-visible {
-  background: rgba(255, 255, 255, 0.85);
-  border-color: #d42a20;
-  box-shadow: 0 0 0 3px rgba(212, 42, 32, 0.15);
-}
-
-/* ---- Botones secundarios de cristal (los de texto blanco del banner no) ---- */
-.sgd-workspace [data-slot="button"][data-variant="outline"]:not([class*="text-white"]) {
-  background: rgba(255, 255, 255, 0.5);
-  border-color: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-.sgd-workspace [data-slot="button"][data-variant="outline"]:not([class*="text-white"]):hover {
-  background: rgba(255, 255, 255, 0.75);
-}
-
-/* ---- Menús, selects abiertos y ventanas ---- */
-[data-slot="dropdown-menu-content"],
-[data-slot="select-content"],
-[data-slot="popover-content"] {
-  background: rgba(255, 255, 255, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  box-shadow: 0 20px 50px -18px rgba(122, 16, 16, 0.35);
-}
-
-[data-slot="dialog-overlay"],
-[data-slot="alert-dialog-overlay"],
-[data-slot="sheet-overlay"] {
-  background: rgba(80, 10, 10, 0.25);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-}
-
-[data-slot="dialog-content"],
-[data-slot="alert-dialog-content"] {
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  border-radius: 20px;
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 30px 70px -24px rgba(90, 10, 10, 0.45);
-}
-
-/* ---- Accesibilidad: sin movimiento si la persona lo pidió ---- */
-@media (prefers-reduced-motion: reduce) {
-  .sgd-workspace::before,
-  .sgd-workspace::after {
-    animation: none;
-  }
-}
-
-/* =========================================================
-   BANNER DE INICIO: mismo cristal rojo que el menú lateral
-   ========================================================= */
-.sgd-banner-cristal {
-  background: linear-gradient(
-    135deg,
-    rgba(122, 14, 14, 0.9) 0%,
-    rgba(96, 10, 10, 0.9) 55%,
-    rgba(62, 6, 6, 0.94) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    inset 1px 0 0 rgba(255, 255, 255, 0.12),
-    0 20px 50px -18px rgba(90, 10, 10, 0.45);
-}
-
-/* Mismo brillo diagonal que el menú */
-.sgd-banner-cristal::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 35%),
-    radial-gradient(260px 200px at 100% 100%, rgba(255, 140, 120, 0.25), transparent 70%);
-}
-
-/* Botón blanco del banner ("Subir documento"): se queda blanco */
-.sgd-workspace [data-slot="button"][data-variant="default"][class*="bg-white"] {
-  background: rgba(255, 255, 255, 0.92);
-  color: #7a1010;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.35);
-}
-
-.sgd-workspace [data-slot="button"][data-variant="default"][class*="bg-white"]:hover {
-  background: #ffffff;
-  color: #5c0b0b;
 }

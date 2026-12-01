@@ -27,6 +27,10 @@ export interface MiDepartamento {
 
 export type EstadoLectura = 'PENDIENTE' | 'PROCESANDO' | 'LEIDO' | 'ERROR' | 'NO_APLICA';
 
+// aprobación del jefe del departamento (los documentos viejos quedaron APROBADO)
+export type EstadoAprobacion = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
+export type EstadoSolicitud = 'PENDIENTE' | 'APROBADA' | 'RECHAZADA' | 'USADA';
+
 // un documento como lo devuelve el backend (las facturas son documentos de tipo FAC)
 
 export interface Documento {
@@ -51,6 +55,76 @@ export interface Documento {
   vendedor: string | null;
   tipoVenta: string | null;
   ordenCompra: string | null;
+  estadoAprobacion: EstadoAprobacion;
+  motivoRechazo: string | null; // solo si el jefe lo rechazó
+  revisadoEn: string | null;
+}
+
+// GET /aprobaciones/documentos/:id/edicion: ¿puedo editar este documento?
+export interface EstadoEdicion {
+  edicionDirecta: boolean; // jefe/ADMIN, o quien lo subió mientras no está aprobado
+  justificacionObligatoria: boolean; // jefe/ADMIN editando algo ya aprobado
+  solicitud: {
+    id: string;
+    estado: EstadoSolicitud;
+    justificacion: string;
+    motivoRechazo: string | null;
+    creadoEn: string;
+    revisadoEn: string | null;
+  } | null;
+}
+
+// GET /aprobaciones/pendientes (bandeja del jefe)
+export interface DocumentoPorAprobar {
+  id: string;
+  nombreOriginal: string;
+  mimeType: string;
+  tipo: string;
+  tipoCodigo: string;
+  numeroDocumento: string | null;
+  departamentoId: string;
+  departamento: string;
+  carpeta: string | null;
+  subidoPor: string;
+  subidoPorNombre: string | null;
+  subidoEn: string;
+}
+
+export interface SolicitudPorAprobar {
+  id: string;
+  documentoId: string;
+  nombreOriginal: string;
+  tipo: string;
+  departamentoId: string;
+  departamento: string;
+  solicitadoPor: string;
+  solicitadoPorNombre: string;
+  justificacion: string;
+  creadoEn: string;
+}
+
+// GET /aprobaciones/mias (lo que yo envié)
+export interface MiDocumentoEnviado {
+  id: string;
+  nombreOriginal: string;
+  departamento: string;
+  departamentoId: string;
+  estadoAprobacion: EstadoAprobacion;
+  motivoRechazo: string | null;
+  subidoEn: string;
+  revisadoEn: string | null;
+}
+
+export interface MiSolicitud {
+  id: string;
+  documentoId: string;
+  nombreOriginal: string;
+  departamento: string;
+  justificacion: string;
+  estado: EstadoSolicitud;
+  motivoRechazo: string | null;
+  creadoEn: string;
+  revisadoEn: string | null;
 }
 
 // lo que sugiere POST /documentos/leer
@@ -104,7 +178,13 @@ export type Accion =
   | 'DOCUMENTO_ELIMINADO'
   | 'DOCUMENTO_RESTAURADO'
   | 'CONTRASENA_CAMBIADA'
-  | 'DOCUMENTO_MOVIDO';
+  | 'DOCUMENTO_MOVIDO'
+  | 'DOCUMENTO_APROBADO'
+  | 'DOCUMENTO_RECHAZADO'
+  | 'DOCUMENTO_REENVIADO'
+  | 'EDICION_SOLICITADA'
+  | 'EDICION_APROBADA'
+  | 'EDICION_RECHAZADA';
 
 // un registro de GET /auditoria
 export interface RegistroAuditoria {

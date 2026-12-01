@@ -619,6 +619,127 @@ describe('API de punta a punta', () => {
       expect(r.status).toBe(404);
     });
 
+    // ---------- Aprobación del jefe (B es jefe del departamento, A es miembro) ----------
+
+    let idSolicitud = '';
+    const ids = (lista: { id: string }[]) => lista.map((x) => x.id);
+
+    it('lo que sube un miembro queda PENDIENTE: lo ven él y su jefe, y aparece en la bandeja', async () => {
+      const r = await usuarioA.pedir('GET', `/documentos/${idDoc}`);
+      expect(r.cuerpo.estadoAprobacion).toBe('PENDIENTE');
+      expect((await usuarioB.pedir('GET', `/documentos/${idDoc}`)).status).toBe(200);
+
+      const bandeja = await usuarioB.pedir('GET', `/aprobaciones/pendientes?departamentoId=${idDepto}`);
+      expect(bandeja.status).toBe(200);
+      expect(ids(bandeja.cuerpo.documentos)).toContain(idDoc);
+
+      const mias = await usuarioA.pedir('GET', '/aprobaciones/mias');
+      expect(ids(mias.cuerpo.documentos)).toContain(idDoc);
+    });
+
+    it('un miembro no revisa (403) y el rechazo exige motivo (400)', async () => {
+      expect((await usuarioA.pedir('PATCH', `/aprobaciones/documentos/${idDoc}/aprobar`)).status).toBe(403);
+      expect((await usuarioA.pedir('GET', `/aprobaciones/pendientes?departamentoId=${idDepto}`)).status).toBe(403);
+      expect((await usuarioB.pedir('PATCH', `/aprobaciones/documentos/${idDoc}/rechazar`, {})).status).toBe(400);
+      expect(
+        (await usuarioB.pedir('PATCH', `/aprobaciones/documentos/${idDoc}/rechazar`, { motivo: '    ' })).status,
+      ).toBe(400);
+    });
+
+    it('el jefe lo rechaza con motivo; quien lo subió lo corrige y lo reenvía', async () => {
+      const motivo = 'La fecha del documento no coincide';
+      const rechazo = await usuarioB.pedir('PATCH', `/aprobaciones/documentos/${idDoc}/rechazar`, { motivo });
+      expect(rechazo.status).toBe(200);
+
+      const visto = await usuarioA.pedir('GET', `/documentos/${idDoc}`);
+      expect(visto.cuerpo).toMatchObject({ estadoAprobacion: 'RECHAZADO', motivoRechazo: motivo });
+      // ya fue revisado: no se revisa dos veces (409)
+      expect((await usuarioB.pedir('PATCH', `/aprobaciones/documentos/${idDoc}/aprobar`)).status).toBe(409);
+
+      // lo suyo, sin aprobar, lo corrige directo
+      expect((await usuarioA.pedir('PATCH', `/documentos/${idDoc}`, { fechaDocumento: '2026-11-03' })).status).toBe(200);
+      expect((await usuarioA.pedir('POST', `/aprobaciones/documentos/${idDoc}/reenviar`)).status).toBe(200);
+      expect((await usuarioA.pedir('GET', `/documentos/${idDoc}`)).cuerpo.estadoAprobacion).toBe('PENDIENTE');
+    });
+
+    it('el jefe lo aprueba', async () => {
+      expect((await usuarioB.pedir('PATCH', `/aprobaciones/documentos/${idDoc}/aprobar`)).status).toBe(200);
+      expect((await usuarioA.pedir('GET', `/documentos/${idDoc}`)).cuerpo.estadoAprobacion).toBe('APROBADO');
+    });
+
+    it('lo que sube el jefe entra aprobado', async () => {
+      const pdfJefe = Buffer.from(`%PDF-1.4\n% jefe e2e ${sufijo}\n%%EOF\n`);
+      const r = await usuarioB.subir('/documentos', { departamentoId: idDepto }, pdfJefe, 'del jefe.pdf');
+      expect({ status: r.status, cuerpo: r.cuerpo }).toMatchObject({ status: 201 });
+      expect(r.cuerpo.estadoAprobacion).toBe('APROBADO');
+    });
+
+    it('ya aprobado, el miembro no edita sin permiso del jefe (403)', async () => {
+      const r = await usuarioA.pedir('PATCH', `/documentos/${idDoc}`, { numeroDocumento: `${numeroDoc}-X` });
+      expect(r.status).toBe(403);
+      const e = await usuarioA.pedir('GET', `/aprobaciones/documentos/${idDoc}/edicion`);
+      expect(e.cuerpo).toMatchObject({ edicionDirecta: false, solicitud: null });
+    });
+
+    it('pide permiso con justificación (obligatoria) y no lo repite mientras esté abierto', async () => {
+      const corta = await usuarioA.pedir('POST', '/aprobaciones/solicitudes', { documentoId: idDoc, justificacion: 'corto' });
+      expect(corta.status).toBe(400);
+
+      const s = await usuarioA.pedir('POST', '/aprobaciones/solicitudes', {
+        documentoId: idDoc,
+        justificacion: 'El número del documento se leyó mal en el escaneo',
+      });
+      expect({ status: s.status, cuerpo: s.cuerpo }).toMatchObject({ status: 201 });
+      idSolicitud = s.cuerpo.id;
+
+      const otra = await usuarioA.pedir('POST', '/aprobaciones/solicitudes', {
+        documentoId: idDoc,
+        justificacion: 'Otra solicitud para el mismo documento',
+      });
+      expect(otra.status).toBe(409);
+      // todavía pendiente: sigue sin poder editar
+      expect((await usuarioA.pedir('PATCH', `/documentos/${idDoc}`, { numeroDocumento: `${numeroDoc}-X` })).status).toBe(403);
+    });
+
+    it('el jefe aprueba la solicitud y el miembro edita UNA sola vez', async () => {
+      const bandeja = await usuarioB.pedir('GET', '/aprobaciones/pendientes');
+      expect(ids(bandeja.cuerpo.solicitudes)).toContain(idSolicitud);
+      expect((await usuarioA.pedir('PATCH', `/aprobaciones/solicitudes/${idSolicitud}/aprobar`)).status).toBe(403);
+      expect((await usuarioB.pedir('PATCH', `/aprobaciones/solicitudes/${idSolicitud}/aprobar`)).status).toBe(200);
+
+      const editar = await usuarioA.pedir('PATCH', `/documentos/${idDoc}`, { numeroDocumento: `${numeroDoc}-X` });
+      expect(editar.status).toBe(200);
+      expect(editar.cuerpo.numeroDocumento).toBe(`${numeroDoc}-X`);
+
+      // el permiso ya se usó
+      expect((await usuarioA.pedir('PATCH', `/documentos/${idDoc}`, { numeroDocumento: numeroDoc })).status).toBe(403);
+      const e = await usuarioA.pedir('GET', `/aprobaciones/documentos/${idDoc}/edicion`);
+      expect(e.cuerpo.solicitud.estado).toBe('USADA');
+    });
+
+    it('el jefe rechaza una solicitud con motivo, y él edita directo pero con justificación', async () => {
+      const s = await usuarioA.pedir('POST', '/aprobaciones/solicitudes', {
+        documentoId: idDoc,
+        justificacion: 'Quiero regresar el número que tenía antes',
+      });
+      expect(s.status).toBe(201);
+      expect((await usuarioB.pedir('PATCH', `/aprobaciones/solicitudes/${s.cuerpo.id}/rechazar`, {})).status).toBe(400);
+      const motivo = 'El número nuevo es el correcto';
+      expect(
+        (await usuarioB.pedir('PATCH', `/aprobaciones/solicitudes/${s.cuerpo.id}/rechazar`, { motivo })).status,
+      ).toBe(200);
+      const e = await usuarioA.pedir('GET', `/aprobaciones/documentos/${idDoc}/edicion`);
+      expect(e.cuerpo.solicitud).toMatchObject({ estado: 'RECHAZADA', motivoRechazo: motivo });
+
+      // el jefe no pide permiso, pero sin justificación no edita (400)
+      expect((await usuarioB.pedir('PATCH', `/documentos/${idDoc}`, { numeroDocumento: numeroDoc })).status).toBe(400);
+      const conJustificacion = await usuarioB.pedir('PATCH', `/documentos/${idDoc}`, {
+        numeroDocumento: numeroDoc,
+        justificacion: 'Se regresa al número que trae la factura',
+      });
+      expect(conJustificacion.status).toBe(200);
+    });
+
     // ---------- Módulos ----------
 
     it('cualquier usuario ve los módulos, pero solo ADMIN los crea (403)', async () => {
@@ -721,6 +842,20 @@ describe('API de punta a punta', () => {
       expect(acciones).toContain('DOCUMENTO_DESCARGADO');
       expect(acciones).toContain('DOCUMENTO_MOVIDO');
       expect(acciones).toContain('CARPETA_MOVIDA');
+
+      // aprobaciones: se buscan por acción (pueden quedar fuera de las últimas 100)
+      for (const accion of [
+        'DOCUMENTO_APROBADO',
+        'DOCUMENTO_RECHAZADO',
+        'DOCUMENTO_REENVIADO',
+        'EDICION_SOLICITADA',
+        'EDICION_APROBADA',
+        'EDICION_RECHAZADA',
+      ]) {
+        const a = await admin.pedir('GET', `/auditoria?accion=${accion}&porPagina=1`);
+        expect({ accion, total: a.cuerpo.total }).toMatchObject({ accion, total: expect.any(Number) });
+        expect(a.cuerpo.total).toBeGreaterThan(0);
+      }
     });
   });
 });

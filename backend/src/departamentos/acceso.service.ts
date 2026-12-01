@@ -29,6 +29,19 @@ const CONDICION_TIPO = `(t.codigo = '${TIPO_PARA_TODOS}' OR EXISTS (
               AND mt.tipo_documento_id = d.tipo_documento_id))
 ))`;
 
+/**
+ * Condicion SQL: el documento (alias `d`) se puede ver segun su aprobacion.
+ *  - APROBADO: lo ve cualquiera que ya tenga acceso (departamento y submódulo)
+ *  - PENDIENTE o RECHAZADO: solo quien lo subió y los jefes de ESE departamento
+ */
+const CONDICION_APROBACION = `(d.estado_aprobacion = 'APROBADO'
+  OR d.subido_por = :aprobacionCorreo
+  OR EXISTS (
+    SELECT 1 FROM usuario_departamentos uj
+     WHERE uj.usuario_id = :aprobacionUsuarioId
+       AND uj.departamento_id = d.departamento_id
+       AND uj.es_jefe))`;
+
 @Injectable()
 export class AccesoService {
   constructor(
@@ -65,6 +78,42 @@ export class AccesoService {
     if (!tienePermiso(membresia, permiso)) {
       throw new ForbiddenException('No tiene permiso para esta acción');
     }
+  }
+
+  // ---------- Jefes y aprobaciones ----------
+
+  /** ¿Es jefe de ese departamento (activo) o ADMIN? Sin lanzar error. */
+  async esJefeOAdmin(usuario: UsuarioSesion, departamentoId: string): Promise<boolean> {
+    if (usuario.rol === 'ADMIN') return true;
+    return this.membresias.exists({
+      where: { usuarioId: usuario.id, departamentoId, esJefe: true, departamento: { activo: true } },
+      relations: { departamento: true },
+    });
+  }
+
+  /** Departamentos (activos) donde es jefe. null = todos (ADMIN). */
+  async departamentosQueDirige(usuario: UsuarioSesion): Promise<string[] | null> {
+    if (usuario.rol === 'ADMIN') return null;
+    const filas = await this.membresias.find({
+      where: { usuarioId: usuario.id, esJefe: true, departamento: { activo: true } },
+      relations: { departamento: true },
+    });
+    return filas.map((f) => f.departamentoId);
+  }
+
+  /**
+   * Agrega a una consulta de documentos (alias `d`) el filtro de aprobación:
+   * lo pendiente o rechazado solo lo ven quien lo subió y el jefe.
+   */
+  filtrarPorAprobacion<T extends ObjectLiteral>(
+    consulta: SelectQueryBuilder<T>,
+    usuario: UsuarioSesion,
+  ): SelectQueryBuilder<T> {
+    if (usuario.rol === 'ADMIN') return consulta;
+    return consulta.andWhere(CONDICION_APROBACION, {
+      aprobacionCorreo: usuario.correo,
+      aprobacionUsuarioId: usuario.id,
+    });
   }
 
   // ---------- Submódulos (tipos de documento) ----------

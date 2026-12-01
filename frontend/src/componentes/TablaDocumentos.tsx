@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import EstadoAprobacion from '@/componentes/EstadoAprobacion';
 import EstadoLectura from '@/componentes/EstadoLectura';
 import ExploradorCarpetas from '@/componentes/ExploradorCarpetas';
 import { api, apiArchivo, ErrorApi, guardarArchivo } from '@/api';
@@ -323,9 +324,13 @@ export function FilaDocumento({ d, mostrarUbicacion, alEliminar, alCambiar }: {
       <TableCell className="max-w-[320px] px-5 py-3">
         <Link to={`/documentos/${d.id}`} className="group flex min-w-0 items-center gap-3">
           <MosaicoArchivo mime={d.mimeType} />
-          <span className="min-w-0">
-            <span className="block truncate font-semibold tabular-nums text-slate-800 transition-colors group-hover:text-marca-800">
-              {d.numeroDocumento ?? d.nombreOriginal}
+            <span className="min-w-0">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-semibold tabular-nums text-slate-800 transition-colors group-hover:text-marca-800">
+                {d.numeroDocumento ?? d.nombreOriginal}
+              </span>
+              {/* "Por aprobar" / "Rechazado": solo lo ven quien lo subió y el jefe */}
+              <EstadoAprobacion estado={d.estadoAprobacion} />
             </span>
             <span className="block truncate text-xs text-muted-foreground" title={d.nombreOriginal}>
               {d.numeroDocumento ? `${d.nombreOriginal} · ${d.tipo}` : d.tipo}

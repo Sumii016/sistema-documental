@@ -6,19 +6,22 @@ import { DepartamentosModule } from '../departamentos/departamentos.module';
 import { LecturaModule } from '../lectura/lectura.module';
 import { StorageModule } from '../storage/storage.module';
 import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
+import { AprobacionesController } from './aprobaciones.controller';
+import { AprobacionesService } from './aprobaciones.service';
 import { Documento } from './documentos.entity';
 import { DocumentosController } from './documentos.controller';
 import { DocumentosService } from './documentos.service';
+import { SolicitudEdicion } from './solicitud-edicion.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Documento, Carpeta, TipoDocumento]),
+    TypeOrmModule.forFeature([Documento, Carpeta, TipoDocumento, SolicitudEdicion]),
     DepartamentosModule,
     AuditoriaModule,
     StorageModule,
     LecturaModule,
   ],
-  controllers: [DocumentosController],
-  providers: [DocumentosService],
+  controllers: [DocumentosController, AprobacionesController],
+  providers: [DocumentosService, AprobacionesService],
 })
 export class DocumentosModule {}

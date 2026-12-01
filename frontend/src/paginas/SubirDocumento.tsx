@@ -338,7 +338,11 @@ export default function SubirDocumento() {
     setEnviando(true);
     try {
       const doc = await api<Documento>('/documentos', { method: 'POST', body: cuerpo });
-      toast.success(esFactura ? 'Factura guardada.' : 'Documento guardado.');
+        toast.success(
+        doc.estadoAprobacion === 'PENDIENTE'
+          ? `${esFactura ? 'Factura guardada' : 'Documento guardado'}. Queda por aprobar hasta que tu jefe lo revise.`
+          : esFactura ? 'Factura guardada.' : 'Documento guardado.',
+      );
       navegar(`/documentos/${doc.id}`, { replace: true });
     } catch (err) {
       setConfirmar(false);

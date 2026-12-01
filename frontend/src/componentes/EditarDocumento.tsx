@@ -66,13 +66,21 @@ function desde(d: Documento): Formulario {
  * va AL LADO del visor (no en una ventana encima), para comparar con el documento mientras se edita
  * Paso 1: el formulario. Paso 2: "¿Guardar estos cambios?" con lo de antes y lo de despues
  * El archivo NO se cambia: si se subio el archivo equivocado, el jefe lo manda a la papelera y se sube otra vez
+ *
+ * Justificación: el jefe (o ADMIN) la escribe aquí, en el paso 2 (obligatoria, mínimo 10 letras).
+ * Un miembro no la escribe aquí: ya la dio al pedir permiso, y ese permiso se gasta al guardar.
  */
-export default function EditarDocumento({ doc, alCerrar, alGuardar }: {
+const MINIMO_JUSTIFICACION = 10;
+
+export default function EditarDocumento({ doc, alCerrar, alGuardar, pedirJustificacion = false, aviso }: {
   doc: Documento;
   alCerrar: () => void;
   alGuardar: (actualizado: Documento) => void;
+  pedirJustificacion?: boolean;
+  aviso?: string; // ej. "Tienes permiso para editar una sola vez"
 }) {
   const [form, setForm] = useState<Formulario>(() => desde(doc));
+  const [justificacion, setJustificacion] = useState('');
   const [tipos, setTipos] = useState<TipoDocumento[]>([]);
   const [confirmando, setConfirmando] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -112,10 +120,14 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar }: {
     setConfirmando(true);
   }
 
+  const faltanLetras = pedirJustificacion ? Math.max(0, MINIMO_JUSTIFICACION - justificacion.trim().length) : 0;
+
   async function guardar() {
+    if (faltanLetras > 0) return;
     setGuardando(true);
     try {
-      const cuerpo = Object.fromEntries(cambios.map((c) => [c, form[c].trim()]));
+      const cuerpo: Record<string, string> = Object.fromEntries(cambios.map((c) => [c, form[c].trim()]));
+      if (pedirJustificacion) cuerpo.justificacion = justificacion.trim();
       const actualizado = await api<Documento>(`/documentos/${doc.id}`, {
         method: 'PATCH',
         body: JSON.stringify(cuerpo),
@@ -144,6 +156,9 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar }: {
         </CardDescription>
       </CardHeader>
       <CardContent>
+        {aviso && (
+          <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{aviso}</p>
+        )}
         {!confirmando ? (
           <form onSubmit={revisar} className="flex flex-col gap-4">
 
@@ -229,11 +244,30 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar }: {
                 </li>
               ))}
             </ul>
+            {pedirJustificacion && (
+              <div className="grid gap-2">
+                <Label htmlFor="e-justificacion">¿Por qué se edita? (obligatorio)</Label>
+                <textarea
+                  id="e-justificacion"
+                  rows={3}
+                  maxLength={500}
+                  placeholder="Ej.: El número de factura se leyó mal en el escaneo."
+                  value={justificacion}
+                  onChange={(e) => setJustificacion(e.target.value)}
+                  className="w-full resize-y rounded-md border border-input bg-white/80 px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                />
+                <p className={`text-xs ${faltanLetras > 0 ? 'text-muted-foreground' : 'text-emerald-700'}`}>
+                  {faltanLetras > 0
+                    ? `Mínimo ${MINIMO_JUSTIFICACION} caracteres (faltan ${faltanLetras}). Queda en el historial.`
+                    : 'Queda en el historial junto con los cambios.'}
+                </p>
+              </div>
+            )}
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={() => setConfirmando(false)} disabled={guardando}>
                 Volver a editar
               </Button>
-              <Button type="button" onClick={guardar} disabled={guardando}>
+              <Button type="button" onClick={guardar} disabled={guardando || faltanLetras > 0}>
                 {guardando ? 'Guardando…' : 'Sí, guardar'}
               </Button>
             </div>

@@ -3,6 +3,7 @@ import Plantilla from '@/componentes/Plantilla';
 import RutaConRol from '@/componentes/RutaConRol';
 import RutaProtegida from '@/componentes/RutaProtegida';
 import Actividad from '@/paginas/Actividad';
+import Aprobaciones from '@/paginas/Aprobaciones';
 import AdminDepartamentos from '@/paginas/AdminDepartamentos';
 import Buscar from '@/paginas/Buscar';
 import Departamento from '@/paginas/Departamento';
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="/documentos/:id" element={<DetalleDocumento />} />
           <Route path="/subir" element={<SubirDocumento />} />
           <Route path="/perfil" element={<MiPerfil />} />
+          <Route path="/aprobaciones" element={<Aprobaciones />} />
           <Route element={<RutaConRol roles={['ADMIN']} />}>
             <Route path="/actividad" element={<Actividad />} />
             <Route path="/usuarios" element={<Usuarios />} />

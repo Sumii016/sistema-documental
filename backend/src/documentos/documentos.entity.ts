@@ -9,6 +9,12 @@ export const ESTADOS_LECTURA = [
 ] as const;
 export type EstadoLectura = (typeof ESTADOS_LECTURA)[number];
 
+
+/** aprobacion del jefe de SU departamento (los documentos viejos quedaron APROBADO) */
+export const ESTADOS_APROBACION = ['PENDIENTE', 'APROBADO', 'RECHAZADO'] as const;
+export type EstadoAprobacion = (typeof ESTADOS_APROBACION)[number];
+
+
 @Entity('documentos')
 export class Documento {
   @PrimaryGeneratedColumn('uuid')
@@ -90,4 +96,17 @@ export class Documento {
 
   @Column({ name: 'eliminado_por', type: 'uuid', nullable: true })
   eliminadoPor!: string | null;
+
+  // aprobación del jefe
+  @Column({ name: 'estado_aprobacion', type: 'varchar', length: 10, default: 'PENDIENTE' })
+  estadoAprobacion!: EstadoAprobacion;
+
+  @Column({ name: 'revisado_por', type: 'uuid', nullable: true })
+  revisadoPor!: string | null;
+
+  @Column({ name: 'revisado_en', type: 'timestamptz', nullable: true })
+  revisadoEn!: Date | null;
+
+  @Column({ name: 'motivo_rechazo', type: 'varchar', length: 500, nullable: true })
+  motivoRechazo!: string | null;
 }

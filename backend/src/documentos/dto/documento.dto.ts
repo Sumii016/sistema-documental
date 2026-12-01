@@ -96,7 +96,48 @@ export class SubirDocumentoConArchivoDto extends SubirDocumentoDto {
   archivo!: unknown;
 }
 
-export class ActualizarDocumentoDto extends DatosDocumento {}
+export class ActualizarDocumentoDto extends DatosDocumento {
+  @ApiPropertyOptional({
+    example: 'El número de factura se leyó mal en el escaneo',
+    description:
+      'Por qué se edita (10 a 500 letras). Obligatoria para el jefe y ADMIN. ' +
+      'El miembro no la manda: se usa la de su solicitud aprobada.',
+  })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsString()
+  @Length(10, 500, { message: 'La justificación debe tener entre 10 y 500 caracteres' })
+  justificacion?: string;
+}
+
+// ---------- Aprobaciones ----------
+
+export class MotivoRechazoDto {
+  @ApiProperty({ example: 'La factura está incompleta: falta la segunda página' })
+  @Transform(limpiar)
+  @IsString({ message: 'Escriba el motivo del rechazo' })
+  @Length(5, 500, { message: 'El motivo debe tener entre 5 y 500 caracteres' })
+  motivo!: string;
+}
+
+export class SolicitarEdicionDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  documentoId!: string;
+
+  @ApiProperty({ example: 'El RTN del proveedor quedó con un dígito equivocado' })
+  @Transform(limpiar)
+  @IsString({ message: 'Escriba la justificación' })
+  @Length(10, 500, { message: 'La justificación debe tener entre 10 y 500 caracteres' })
+  justificacion!: string;
+}
+
+export class PendientesDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Sin departamento = todos los que dirijo' })
+  @IsOptional()
+  @IsUUID()
+  departamentoId?: string;
+}
 
 class Paginacion {
   @ApiPropertyOptional({ default: 1 })
