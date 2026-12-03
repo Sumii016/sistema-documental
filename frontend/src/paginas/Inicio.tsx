@@ -3,16 +3,14 @@ import { Link } from 'react-router';
 import {
   Activity,
   AlertTriangle,
-  ArrowDownRight,
   ArrowRight,
-  ArrowUpRight,
   Clock,
-  FileText,
   Files,
   FolderOpen,
   Search,
   ShieldCheck,
   Upload,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -34,7 +32,7 @@ import { useSesion } from '@/sesion';
 import type { Documento } from '@/tipos';
 
 // GET /documentos/resumen
-// Se conserva exactamente el contrato actual del backend.
+// El panel con números y la gráfica es solo para ADMIN; los demás ven la bienvenida y sus documentos recientes.
 
 interface Resumen {
   total: number;
@@ -46,6 +44,8 @@ interface Resumen {
   porDia: { fecha: string; cantidad: number }[];
   porTipo: { tipo: string; cantidad: number }[];
   recientes: Documento[];
+  /** solo ADMIN: personas con cuenta (los desactivados no pueden entrar) */
+  usuarios: { activos: number; total: number } | null;
 }
 
 const numero = (n: number) => n.toLocaleString('es-HN');
@@ -137,53 +137,6 @@ function Indicador({
 }
 
 // ------------------------------------------------------------
-// COMPARACIÓN MENSUAL
-// ------------------------------------------------------------
-
-function Tendencia({
-  actual,
-  anterior,
-}: {
-  actual: number;
-  anterior: number;
-}) {
-  if (anterior === 0) {
-    return (
-      <>
-        {actual > 0
-          ? 'Primer mes con documentos'
-          : 'Sin documentos aún'}
-      </>
-    );
-  }
-
-  const cambio = Math.round(
-    ((actual - anterior) / anterior) * 100,
-  );
-
-  const sube = cambio >= 0;
-  const Flecha = sube ? ArrowUpRight : ArrowDownRight;
-
-  return (
-    <span className="flex flex-wrap items-center gap-1.5">
-      <span
-        className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold ${
-          sube
-            ? 'bg-emerald-100 text-emerald-800'
-            : 'bg-amber-100 text-amber-800'
-        }`}
-      >
-        <Flecha className="size-3" aria-hidden="true" />
-        {sube ? '+' : ''}
-        {cambio} %
-      </span>
-
-      <span>vs. mes anterior ({numero(anterior)})</span>
-    </span>
-  );
-}
-
-// ------------------------------------------------------------
 // GRÁFICA DE ACTIVIDAD
 // ------------------------------------------------------------
 
@@ -265,88 +218,22 @@ function GraficaPorDia({
 }
 
 // ------------------------------------------------------------
-// DOCUMENTOS POR TIPO
-// ------------------------------------------------------------
-
-function PorTipo({
-  datos,
-  total,
-}: {
-  datos: Resumen['porTipo'];
-  total: number;
-}) {
-  const COLORES = [
-    'bg-marca-oscuro',
-    'bg-marca',
-    'bg-marca-acento',
-    'bg-sky-500',
-    'bg-violet-500',
-    'bg-amber-500',
-  ];
-
-  if (datos.length === 0) {
-    return (
-      <div className="flex flex-col items-center py-10 text-center">
-        <FolderOpen className="mb-3 size-9 text-marca-700/50" />
-        <p className="text-sm text-muted-foreground">
-          Todavía no hay documentos.
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <ul className="flex flex-col gap-5">
-      {datos.map((d, i) => {
-        const porcentaje = total
-          ? Math.round((d.cantidad / total) * 100)
-          : 0;
-
-        return (
-          <li key={d.tipo} className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <span className="truncate font-semibold">
-                {d.tipo}
-              </span>
-
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                {numero(d.cantidad)} · {porcentaje} %
-              </span>
-            </div>
-
-            <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${COLORES[i % COLORES.length]}`}
-                style={{ width: `${porcentaje}%` }}
-              />
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-// ------------------------------------------------------------
 // ESTADO DE CARGA
 // ------------------------------------------------------------
 
-function Cargando() {
+function Cargando({ esAdmin }: { esAdmin: boolean }) {
+  if (!esAdmin) return <Skeleton className="h-[320px] rounded-2xl" />;
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
+      <div className="grid gap-4 sm:grid-cols-3">
+        {Array.from({ length: 3 }, (_, i) => (
           <Skeleton
             key={i}
             className="h-[155px] rounded-2xl"
           />
         ))}
       </div>
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Skeleton className="h-[340px] rounded-2xl lg:col-span-2" />
-        <Skeleton className="h-[340px] rounded-2xl" />
-      </div>
+      <Skeleton className="h-[340px] rounded-2xl" />
     </div>
   );
 }
@@ -381,13 +268,15 @@ export default function Inicio() {
   }, []);
 
   const primerNombre = usuario?.nombre.split(' ')[0] ?? '';
+  // el panel con números y la gráfica es solo para ADMIN
+  const esAdmin = usuario?.rol === 'ADMIN';
 
   const puedeSubir = departamentos.some(
     (d) => d.puedeSubir,
   );
 
   return (
-    <div className="flex flex-col gap-7">
+        <div className="sgd-inicio flex flex-col gap-7">
 
       {/* ENCABEZADO */}
 
@@ -416,9 +305,9 @@ export default function Inicio() {
             </h1>
 
             <p className="mt-2 text-sm leading-relaxed text-white/75 sm:text-base">
-              {usuario?.rol === 'ADMIN'
+              {esAdmin
                 ? 'Aquí tienes el resumen general de todos los departamentos.'
-                : `Aquí tienes el resumen de ${
+                : `Busca o sube los documentos de ${
                     departamentos.length === 1
                       ? 'tu departamento'
                       : 'tus departamentos'
@@ -462,13 +351,15 @@ export default function Inicio() {
         </Alert>
       )}
 
-      {!resumen && !error && <Cargando />}
+      {!resumen && !error && <Cargando esAdmin={esAdmin} />}
 
       {resumen && (
         <>
 
-          {/* INDICADORES */}
+          {/* INDICADORES Y GRÁFICA: solo ADMIN */}
 
+          {esAdmin && (
+          <>
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -476,7 +367,7 @@ export default function Inicio() {
                   Resumen general
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  Estado de tus documentos
+                  Usuarios y lectura automática de documentos
                 </p>
               </div>
 
@@ -485,27 +376,18 @@ export default function Inicio() {
               </span>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-3">
 
               <Indicador
-                titulo="Subidos este mes"
-                valor={resumen.esteMes}
-                icono={Upload}
+                titulo="Usuarios registrados"
+                valor={resumen.usuarios?.activos ?? 0}
+                icono={Users}
                 color="bg-marca-50 text-marca-600"
                 pie={
-                  <Tendencia
-                    actual={resumen.esteMes}
-                    anterior={resumen.mesAnterior}
-                  />
+                  resumen.usuarios && resumen.usuarios.total > resumen.usuarios.activos
+                    ? `Activos, de ${numero(resumen.usuarios.total)} registrados (${numero(resumen.usuarios.total - resumen.usuarios.activos)} desactivados)`
+                    : 'Todos están activos'
                 }
-              />
-
-              <Indicador
-                titulo="Facturas"
-                valor={resumen.facturas}
-                icono={FileText}
-                color="bg-marca-50 text-marca-600"
-                pie={`De ${numero(resumen.total)} documentos en total`}
               />
 
               <Indicador
@@ -535,60 +417,32 @@ export default function Inicio() {
             </div>
           </section>
 
-          {/* GRÁFICOS */}
+          {/* GRÁFICA */}
 
-          <section className="grid gap-5 lg:grid-cols-3">
+          <Card className="overflow-hidden border-white/80 bg-white/75 py-0">
+            <CardHeader className="border-b border-slate-100 px-5 py-5 sm:px-6">
+              <div className="flex items-center gap-3">
+                <span className="grid size-10 place-items-center rounded-xl bg-marca-100 text-marca-800">
+                  <Activity className="size-5" />
+                </span>
 
-            <Card className="overflow-hidden border-white/80 bg-white/75 py-0 lg:col-span-2">
-              <CardHeader className="border-b border-slate-100 px-5 py-5 sm:px-6">
-                <div className="flex items-center gap-3">
-                  <span className="grid size-10 place-items-center rounded-xl bg-marca-100 text-marca-800">
-                    <Activity className="size-5" />
-                  </span>
-
-                  <div className="grid gap-1">
-                    <CardTitle className="text-base">
-                      Actividad documental
-                    </CardTitle>
-                    <CardDescription>
-                      Evolución de documentos registrados
-                    </CardDescription>
-                  </div>
+                <div className="grid gap-1">
+                  <CardTitle className="text-base">
+                    Actividad documental
+                  </CardTitle>
+                  <CardDescription>
+                    Evolución de documentos registrados
+                  </CardDescription>
                 </div>
-              </CardHeader>
+              </div>
+            </CardHeader>
 
-              <CardContent className="p-5 sm:p-6">
-                <GraficaPorDia datos={resumen.porDia} />
-              </CardContent>
-            </Card>
-
-            <Card className="overflow-hidden border-white/80 bg-white/75 py-0">
-              <CardHeader className="border-b border-slate-100 px-5 py-5">
-                <div className="flex items-center gap-3">
-                  <span className="grid size-10 place-items-center rounded-xl bg-marca-100 text-marca-800">
-                    <Files className="size-5" />
-                  </span>
-
-                  <div className="grid gap-1">
-                    <CardTitle className="text-base">
-                      Tipos de documentos
-                    </CardTitle>
-                    <CardDescription>
-                      Distribución por categoría
-                    </CardDescription>
-                  </div>
-                </div>
-              </CardHeader>
-
-              <CardContent className="p-5 sm:p-6">
-                <PorTipo
-                  datos={resumen.porTipo}
-                  total={resumen.total}
-                />
-              </CardContent>
-            </Card>
-
-          </section>
+            <CardContent className="p-5 sm:p-6">
+              <GraficaPorDia datos={resumen.porDia} />
+            </CardContent>
+          </Card>
+          </>
+          )}
 
           {/* DOCUMENTOS RECIENTES */}
 

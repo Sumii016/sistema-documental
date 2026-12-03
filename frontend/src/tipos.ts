@@ -21,7 +21,9 @@ export interface MiDepartamento {
   puedeSubir: boolean;
   puedeDescargar: boolean;
   puedeCrearCarpetas: boolean;
+  puedeAprobar: boolean; // jefe o con el permiso "Aprobar": revisa documentos y permisos de edición
   /** submódulos que veo en este departamento (sin contar "Otro"). null = todos (ADMIN) */
+  esHistorico: boolean; // datos historicos, solo admin
   tipoIds: number[] | null;
 }
 
@@ -179,6 +181,7 @@ export type Accion =
   | 'DOCUMENTO_RESTAURADO'
   | 'CONTRASENA_CAMBIADA'
   | 'DOCUMENTO_MOVIDO'
+  | 'CARPETA_MOVIDA'
   | 'DOCUMENTO_APROBADO'
   | 'DOCUMENTO_RECHAZADO'
   | 'DOCUMENTO_REENVIADO'

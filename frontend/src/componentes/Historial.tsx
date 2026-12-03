@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/api';
-import { ETIQUETA_ACCION } from '@/lib/acciones';
+import { detalleDe, ETIQUETA_ACCION } from '@/lib/acciones';
 import { fechaHora } from '@/lib/formato';
 import type { Pagina, RegistroAuditoria } from '@/tipos';
 
@@ -59,6 +59,10 @@ export default function Historial({ entidad, id }: { entidad: string; id: string
                 <span className="text-muted-foreground">
                   {r.usuario ?? 'Sistema'} · {fechaHora(r.ocurridoEn)}
                 </span>
+                {/* justificación, motivo del rechazo o qué cambió */}
+                {detalleDe(r).map((l) => (
+                  <span key={l} className="mt-0.5 text-xs text-slate-700">{l}</span>
+                ))}
               </li>
             ))}
           </ol>

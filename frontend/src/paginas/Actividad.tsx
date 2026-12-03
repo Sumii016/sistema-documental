@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { ChevronLeft, ChevronRight, ExternalLink, Search, X } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { api, ErrorApi } from '@/api';
-import { ACCIONES, COLOR_ACCION, ETIQUETA_ACCION } from '@/lib/acciones';
+import { ACCIONES, COLOR_ACCION, destinoDe, detalleDe, ETIQUETA_ACCION, nombreDe } from '@/lib/acciones';
 import { fechaHora } from '@/lib/formato';
 import type { Pagina, RegistroAuditoria } from '@/tipos';
 
@@ -31,23 +31,42 @@ interface Estado {
   error: string | null;
 }
 
-// que mostrar en la columna "relacionado"
-function Relacionado({ r }: { r: RegistroAuditoria }) {
-  if (r.entidad === 'factura' && r.entidadId) {
-    const valor = r.detalle?.numeroFactura;
-    const numero = typeof valor === 'string' ? valor : 'Ver factura';
-    return (
-      <Link to={`/facturas/${r.entidadId}`} className="font-medium text-primary tabular-nums hover:underline">
-        {numero}
-      </Link>
-    );
-  }
-  if (r.entidad === 'usuario') return <span className="text-muted-foreground">Usuario</span>;
-  return <span className="text-muted-foreground">—</span>;
+/**
+ * Columna "Detalle": lo que se tocó (con enlace a su página) y, debajo,
+ * la justificación, el motivo o los campos que cambiaron.
+ */
+function Detalle({ r }: { r: RegistroAuditoria }) {
+  const destino = destinoDe(r);
+  const nombre = nombreDe(r) ?? (destino ? 'Ver' : null);
+  const lineas = detalleDe(r);
+  if (!nombre && lineas.length === 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <div className="flex min-w-0 max-w-[420px] flex-col gap-0.5">
+      {nombre &&
+        (destino ? (
+          <Link
+            to={destino}
+            onClick={(e) => e.stopPropagation()} // la fila también lleva ahí: no navegar dos veces
+            className="inline-flex min-w-0 items-center gap-1 font-medium text-primary hover:underline"
+          >
+            <span className="truncate">{nombre}</span>
+            <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+          </Link>
+        ) : (
+          <span className="truncate font-medium">{nombre}</span>
+        ))}
+      {lineas.map((l) => (
+        <span key={l} className="text-xs whitespace-normal text-muted-foreground">
+          {l}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export default function Actividad() {
   const [params, setParams] = useSearchParams();
+  const navegar = useNavigate();
 
   const [borrador, setBorrador] = useState<Borrador>(() => {
     const inicial = { ...VACIO };
@@ -173,7 +192,7 @@ export default function Actividad() {
               <TableHead className="px-4">Fecha y hora</TableHead>
               <TableHead>Usuario</TableHead>
               <TableHead>Acción</TableHead>
-              <TableHead>Relacionado</TableHead>
+              <TableHead>Detalle</TableHead>
               <TableHead className="pr-4">IP</TableHead>
             </TableRow>
           </TableHeader>
@@ -196,8 +215,16 @@ export default function Actividad() {
             )}
 
             {!cargando &&
-              pagina?.datos.map((r) => (
-                <TableRow key={r.id}>
+              pagina?.datos.map((r) => {
+                const destino = destinoDe(r);
+                return (
+                // clic en cualquier parte de la fila: abre el documento (o departamento) relacionado
+                <TableRow
+                  key={r.id}
+                  onClick={destino ? () => navegar(destino) : undefined}
+                  className={destino ? 'cursor-pointer' : undefined}
+                  title={destino ? 'Abrir' : undefined}
+                >
                   <TableCell className="px-4 tabular-nums">
                     <time dateTime={r.ocurridoEn}>{fechaHora(r.ocurridoEn)}</time>
                   </TableCell>
@@ -207,10 +234,11 @@ export default function Actividad() {
                       {ETIQUETA_ACCION[r.accion] ?? r.accion}
                     </Badge>
                   </TableCell>
-                  <TableCell><Relacionado r={r} /></TableCell>
+                  <TableCell><Detalle r={r} /></TableCell>
                   <TableCell className="pr-4 text-muted-foreground tabular-nums">{r.ip ?? '—'}</TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
           </TableBody>
         </Table>
 

@@ -1,16 +1,4 @@
-import type { Accion } from '@/tipos';
-
-export const ACCIONES: Accion[] = [
-    'LOGIN_OK',
-    'LOGIN_FALLIDO',
-    'LOGOUT',
-    'FACTURA_SUBIDA',
-    'DOCUMENTO_VISTO',
-    'FACTURA_DESCARGADA',
-    'USUARIO_CREADO',
-    'USUARIO_ACTUALIZADO',
-    'CONTRASENA_RESTABLECIDA',
-];
+import type { Accion, RegistroAuditoria } from '@/tipos';
 
 export const ETIQUETA_ACCION: Record<Accion, string> = {
     LOGIN_OK: 'Inició sesión',
@@ -38,6 +26,7 @@ export const ETIQUETA_ACCION: Record<Accion, string> = {
     DOCUMENTO_RESTAURADO: 'Restauró el documento',
     CONTRASENA_CAMBIADA: 'Cambió su contraseña',
     DOCUMENTO_MOVIDO: 'Movió un documento',
+    CARPETA_MOVIDA: 'Movió una carpeta',
     DOCUMENTO_APROBADO: 'Aprobó el documento',
     DOCUMENTO_RECHAZADO: 'Rechazó el documento',
     DOCUMENTO_REENVIADO: 'Reenvió el documento al jefe',
@@ -64,3 +53,69 @@ export const COLOR_ACCION: Partial<Record<Accion, string>> = {
     EDICION_APROBADA: 'bg-emerald-100 text-emerald-800',
     EDICION_RECHAZADA: 'bg-red-100 text-red-800',
 };
+
+/** Todas las acciones, en el orden de arriba (para el filtro de Actividad) */
+export const ACCIONES = Object.keys(ETIQUETA_ACCION) as Accion[];
+
+// ------------------------------------------------------------
+// Detalle de un registro: a dónde lleva y qué se hizo
+// ------------------------------------------------------------
+
+/** Nombres de los campos de un documento, como se ven en pantalla */
+const CAMPOS: Record<string, string> = {
+    tipo: 'tipo',
+    numeroDocumento: 'número',
+    rtn: 'RTN',
+    nombre: 'cliente/proveedor',
+    fechaDocumento: 'fecha',
+    codigoCliente: 'código de cliente',
+    vendedor: 'vendedor',
+    tipoVenta: 'tipo de venta',
+    ordenCompra: 'orden de compra',
+};
+
+const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+
+/** A qué página lleva el registro al darle clic (null = no hay página) */
+export function destinoDe(r: RegistroAuditoria): string | null {
+    if (!r.entidadId) return null;
+    // las acciones con la contraseña no tienen página que abrir
+    if (r.accion === 'CONTRASENA_CAMBIADA' || r.accion === 'CONTRASENA_RESTABLECIDA') return null;
+    switch (r.entidad) {
+        case 'documento':
+            return `/documentos/${r.entidadId}`;
+        case 'departamento':
+            return `/departamentos/${r.entidadId}`;
+        case 'usuario':
+            return '/usuarios';
+        default:
+            return null;
+    }
+}
+
+/** Nombre corto de lo que se tocó: "factura 001.pdf", "Finanzas"… */
+export function nombreDe(r: RegistroAuditoria): string | null {
+    const d = r.detalle ?? {};
+    return texto(d.nombre) ?? texto(d.numeroFactura) ?? texto(d.correo) ?? texto(d.departamento);
+}
+
+/**
+ * Lo importante de lo que se hizo, en una o dos líneas:
+ * la justificación de una edición, el motivo de un rechazo, qué campos cambiaron, de dónde a dónde se movió.
+ */
+export function detalleDe(r: RegistroAuditoria): string[] {
+    const d = r.detalle ?? {};
+    const lineas: string[] = [];
+    const justificacion = texto(d.justificacion);
+    const motivo = texto(d.motivo);
+    if (justificacion) lineas.push(`Justificación: “${justificacion}”`);
+    if (motivo) lineas.push(`Motivo: “${motivo}”`);
+    if (d.cambios && typeof d.cambios === 'object') {
+        const campos = Object.keys(d.cambios as Record<string, unknown>)
+            .map((c) => CAMPOS[c])
+            .filter(Boolean);
+        if (campos.length > 0) lineas.push(`Cambió: ${campos.join(', ')}`);
+    }
+    if (texto(d.de) && texto(d.a)) lineas.push(`De ${d.de} a ${d.a}`);
+    return lineas;
+}

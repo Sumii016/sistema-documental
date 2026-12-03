@@ -7,8 +7,25 @@ const P = 1; //paralelismo
 const LARGO_CLAVE = 64;
 const MAX_MEMORIA = 256 * 1024 * 1024; //128 MB necesarios, dejamos margen
 
-export const MIN_CONTRASENA = 12;
+export const MIN_CONTRASENA = 4;
 export const MAX_CONTRASENA = 128; //evita que alguien mande 10 MB de "contrasena"
+
+/**
+ * Regla de la empresa: al menos UNA letra y UN número (cualquier otro carácter también vale).
+ * \p{L} = cualquier letra, también con tilde o ñ.
+ */
+export const PATRON_CONTRASENA = /^(?=.*\p{L})(?=.*\d).+$/su;
+export const MENSAJE_CONTRASENA =
+  `La contraseña debe tener al menos ${MIN_CONTRASENA} caracteres, con al menos una letra y un número`;
+
+/** La misma regla para los DTO y los scripts de la terminal */
+export function contrasenaValida(contrasena: string): boolean {
+  return (
+    contrasena.length >= MIN_CONTRASENA &&
+    contrasena.length <= MAX_CONTRASENA &&
+    PATRON_CONTRASENA.test(contrasena)
+  );
+}
 
 function derivar(
   contrasena: string,

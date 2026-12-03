@@ -95,6 +95,7 @@ export class CarpetasService{
         anterior: string }> {
             const carpeta = await this.buscarActiva(id);
             await this.acceso.exigir(usuario, carpeta.departamentoId, 'administrar');
+            await this.acceso.exigirNoHistorico(carpeta.departamentoId);
             const anterior = carpeta.nombre;
             carpeta.nombre = nombre;
             try {
@@ -118,6 +119,8 @@ export class CarpetasService{
 
             const deptoDestino = departamentoId ?? carpeta.departamentoId;
             const cambiaDepartamento = deptoDestino !== carpeta.departamentoId;
+            // ni sacar carpetas del histórico ni meter carpetas de otros departamentos
+            await this.acceso.exigirNoHistorico(carpeta.departamentoId, deptoDestino);
             if (cambiaDepartamento) {
                 if (usuario.rol !== 'ADMIN') {
                     throw new ForbiddenException('Solo un administrador mueve carpetas a otro departamento');
@@ -209,6 +212,7 @@ export class CarpetasService{
         async eliminar(id: string, usuario: UsuarioSesion) {
             const carpeta = await this.buscarActiva(id);
             await this.acceso.exigir(usuario, carpeta.departamentoId, 'administrar');
+            await this.acceso.exigirNoHistorico(carpeta.departamentoId);
             const ahora = new Date();
 
             return this.dataSource.transaction(async (tx) => {

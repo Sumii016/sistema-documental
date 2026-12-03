@@ -11,6 +11,9 @@ export class Departamento {
   @Column({ default: true })
   activo!: boolean;
 
+  @Column({ name: 'es_historico', default: false })
+  esHistorico!: boolean;
+
   @CreateDateColumn({ name: 'creado_en', type: 'timestamptz' })
   creadoEn!: Date;
 }

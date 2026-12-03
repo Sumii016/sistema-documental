@@ -33,9 +33,10 @@ interface Miembro {
   puedeSubir: boolean;
   puedeDescargar: boolean;
   puedeCrearCarpetas: boolean;
+  puedeAprobar: boolean; // aprueba o rechaza documentos y permisos de edición, como el jefe
   tipoIds: number[]; // submódulos que le asignó el jefe
 }
-type Permiso = 'esJefe' | 'puedeSubir' | 'puedeDescargar' | 'puedeCrearCarpetas';
+type Permiso = 'esJefe' | 'puedeSubir' | 'puedeDescargar' | 'puedeCrearCarpetas' | 'puedeAprobar';
 
 interface Candidato {
   id: string;
@@ -63,6 +64,7 @@ const PERMISOS: { campo: Exclude<Permiso, 'esJefe'>; texto: string }[] = [
   { campo: 'puedeSubir', texto: 'Subir' },
   { campo: 'puedeDescargar', texto: 'Descargar' },
   { campo: 'puedeCrearCarpetas', texto: 'Crear carpetas' },
+  { campo: 'puedeAprobar', texto: 'Aprobar' },
 ];
 
 // ============================================================
@@ -461,8 +463,8 @@ export default function Equipo() {
           </Button>
           <h1 className="font-display text-4xl font-bold">Equipo {departamento ? `· ${departamento.nombre}` : ''}</h1>
           <p className="text-muted-foreground">
-            Aquí decides quién puede subir, descargar y crear carpetas, y qué submódulos ve cada persona. "Otro" lo ven
-            todos.
+            Aquí decides quién puede subir, descargar, crear carpetas y aprobar, y qué submódulos ve cada persona.
+            "Otro" lo ven todos. Quien puede aprobar revisa los documentos y permisos de edición, igual que el jefe.
           </p>
         </div>
         {!estado?.error && (
@@ -672,7 +674,7 @@ export default function Equipo() {
               Listo
             </Button>
             <p className="text-center text-xs text-muted-foreground">
-              Al agregarla, la persona puede subir y descargar, pero no crear carpetas. Lo cambias en "Permisos".
+              Al agregarla, la persona puede subir y descargar, pero no crear carpetas ni aprobar. Lo cambias en "Permisos".
             </p>
           </DialogFooter>
         </DialogContent>

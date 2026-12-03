@@ -29,6 +29,7 @@
     10. Tablas
     11. Campos y botones
     12. Menús, selects y modales
+    13. Inicio compacto
    ========================================================= */
 
 
@@ -583,7 +584,7 @@ body {
    9. BANNER DE INICIO: azul con figura
    ========================================================= */
 .sgd-banner-cristal {
-  padding: 28px 32px !important;
+  padding: 15px 24px !important;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 18px;
   background: linear-gradient(110deg, #142d4e 0%, #1d4577 55%, #2563a6 100%);
@@ -602,27 +603,28 @@ body {
 }
 
 .sgd-banner-cristal h1 {
-  font-size: 34px;
+  font-size: 26px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: #ffffff;
 }
 
 .sgd-banner-cristal p {
-  font-size: 15px;
+  font-size: 13.5px;
   color: rgba(255, 255, 255, 0.8);
 }
 
 .sgd-banner-cristal .text-marca-100 {
-  font-size: 13.5px;
+  font-size: 12px;
+  margin-bottom: 6px;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.92);
 }
 
 /* "Buscar": cristal con texto blanco */
 .sgd-workspace .sgd-banner-cristal [data-slot="button"][data-variant="outline"] {
-  height: 40px;
-  padding: 0 16px;
+  height: 34px;
+  padding: 0 14px;
   border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.1);
@@ -640,8 +642,8 @@ body {
 
 /* "Subir documento": blanco con texto azul marino */
 .sgd-workspace .sgd-banner-cristal [data-slot="button"][data-variant="default"] {
-  height: 40px;
-  padding: 0 18px;
+  height: 34px;
+  padding: 0 16px;
   border: none;
   border-radius: 10px;
   background: #ffffff;
@@ -656,8 +658,8 @@ body {
 }
 
 @media (max-width: 640px) {
-  .sgd-banner-cristal { padding: 22px 20px !important; }
-  .sgd-banner-cristal h1 { font-size: 26px; }
+  .sgd-banner-cristal { padding: 16px 18px !important; }
+  .sgd-banner-cristal h1 { font-size: 22px; }
 }
 
 
@@ -830,6 +832,38 @@ body {
 [data-slot="dialog-content"] [data-slot="input"],
 [data-slot="dialog-content"] [data-slot="select-trigger"],
 [data-slot="dialog-content"] textarea { max-width: 100%; }
+
+
+/* =========================================================
+   13. INICIO COMPACTO: todo un poco más pequeño
+   (solo dentro de <div className="sgd-inicio ..."> en Inicio.tsx)
+   ========================================================= */
+.sgd-inicio { gap: 16px !important; }
+
+/* Títulos de sección ("Resumen general") */
+.sgd-inicio h2 { font-size: 15px; }
+.sgd-inicio section.space-y-4 > :not(:last-child) { margin-bottom: 10px; }
+
+/* Tarjetas: menos espacio por dentro */
+.sgd-inicio [data-slot="card-content"] { padding: 14px 18px !important; gap: 10px !important; }
+.sgd-inicio [data-slot="card-header"] { padding: 12px 18px !important; }
+.sgd-inicio [data-slot="card-title"] { font-size: 14px; }
+.sgd-inicio [data-slot="card-description"] { font-size: 12px; }
+
+/* Números grandes (Usuarios, Esperando lectura, Con error) */
+.sgd-inicio [data-slot="card"] .text-4xl { font-size: 24px; }
+.sgd-inicio [data-slot="card"] .text-3xl { font-size: 22px; }
+
+/* Círculos de los íconos */
+.sgd-inicio [data-slot="card"] .rounded-xl.grid.place-items-center { width: 30px; height: 30px; }
+.sgd-inicio [data-slot="card"] .rounded-xl.grid.place-items-center svg { width: 15px; height: 15px; }
+
+/* Gráfica: barras más bajas */
+.sgd-inicio [role="img"].h-48 { height: 120px; }
+.sgd-inicio .mb-5 { margin-bottom: 10px; }
+
+/* Documentos recientes: filas más delgadas */
+.sgd-inicio ul a { padding-top: 8px !important; padding-bottom: 8px !important; }
 
 
 /* =========================================================

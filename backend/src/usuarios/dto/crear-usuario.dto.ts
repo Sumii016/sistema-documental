@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsIn, IsString, Length, MaxLength } from 'class-validator';
-import { MAX_CONTRASENA, MIN_CONTRASENA } from '../contrasenas';
+import { IsEmail, IsIn, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { MAX_CONTRASENA, MENSAJE_CONTRASENA, MIN_CONTRASENA, PATRON_CONTRASENA } from '../contrasenas';
 import { ROLES, type Rol } from '../usuario.entity';
 
 export class CrearUsuarioDto {
@@ -27,9 +27,10 @@ export class CrearUsuarioDto {
     format: 'password',
     minLength: MIN_CONTRASENA,
     maxLength: MAX_CONTRASENA,
-    description: 'Contrasena inicial',
+    description: 'Contraseña inicial: al menos una letra y un número',
   })
   @IsString()
-  @Length(MIN_CONTRASENA, MAX_CONTRASENA)
+  @Length(MIN_CONTRASENA, MAX_CONTRASENA, { message: MENSAJE_CONTRASENA })
+  @Matches(PATRON_CONTRASENA, { message: MENSAJE_CONTRASENA })
   contrasena!: string;
 }

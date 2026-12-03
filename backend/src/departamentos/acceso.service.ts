@@ -9,6 +9,17 @@ import { UsuarioDepartamento } from './usuario-departamento.entity';
 export const TIPO_PARA_TODOS = 'OTR';
 
 /**
+ * Departamentos donde una persona (no ADMIN) puede tener acceso:
+ * activos y que NO sean "Datos históricos" (ese es solo del ADMIN).
+ * Segunda capa: aunque alguien quedara como miembro del histórico, aquí no cuenta.
+ */
+const DEPARTAMENTO_USABLE = { activo: true, esHistorico: false };
+
+/** Mensaje cuando se intenta editar, mover o borrar algo de "Datos históricos" */
+export const SOLO_SUBIR_HISTORICO =
+  'Datos históricos solo permite subir documentos y crear carpetas: no se edita, mueve ni borra nada';
+
+/**
  * Condicion SQL: el usuario :accesoUsuarioId puede ver el submodulo del documento.
  * Espera los alias `d` (documentos) y `t` (tipos_documento).
  *  - "Otro" lo ve cualquiera que pertenezca al departamento (eso se revisa aparte)
@@ -32,7 +43,7 @@ const CONDICION_TIPO = `(t.codigo = '${TIPO_PARA_TODOS}' OR EXISTS (
 /**
  * Condicion SQL: el documento (alias `d`) se puede ver segun su aprobacion.
  *  - APROBADO: lo ve cualquiera que ya tenga acceso (departamento y submódulo)
- *  - PENDIENTE o RECHAZADO: solo quien lo subió y los jefes de ESE departamento
+ *  - PENDIENTE o RECHAZADO: solo quien lo subió, los jefes y quienes pueden aprobar en ESE departamento
  */
 const CONDICION_APROBACION = `(d.estado_aprobacion = 'APROBADO'
   OR d.subido_por = :aprobacionCorreo
@@ -40,7 +51,7 @@ const CONDICION_APROBACION = `(d.estado_aprobacion = 'APROBADO'
     SELECT 1 FROM usuario_departamentos uj
      WHERE uj.usuario_id = :aprobacionUsuarioId
        AND uj.departamento_id = d.departamento_id
-       AND uj.es_jefe))`;
+       AND (uj.es_jefe OR uj.puede_aprobar)))`;
 
 @Injectable()
 export class AccesoService {
@@ -54,7 +65,7 @@ export class AccesoService {
   async departamentosVisibles(usuario: UsuarioSesion): Promise<string[] | null> {
     if (usuario.rol === 'ADMIN') return null;
     const filas = await this.membresias.find({
-      where: { usuarioId: usuario.id, departamento: { activo: true } },
+      where: { usuarioId: usuario.id, departamento: DEPARTAMENTO_USABLE },
       relations: { departamento: true },
     });
     return filas.map((f) => f.departamentoId);
@@ -69,7 +80,7 @@ export class AccesoService {
     if (usuario.rol === 'ADMIN') return;
 
     const membresia = await this.membresias.findOne({
-      where: { usuarioId: usuario.id, departamentoId, departamento: { activo: true } },
+      where: { usuarioId: usuario.id, departamentoId, departamento: DEPARTAMENTO_USABLE },
       relations: { departamento: true },
     });
     if (!membresia) {
@@ -80,35 +91,49 @@ export class AccesoService {
     }
   }
 
-  // ---------- Jefes y aprobaciones ----------
-
-  /** ¿Es jefe de ese departamento (activo) o ADMIN? Sin lanzar error. */
-  async esJefeOAdmin(usuario: UsuarioSesion, departamentoId: string): Promise<boolean> {
-    if (usuario.rol === 'ADMIN') return true;
-    return this.membresias.exists({
-      where: { usuarioId: usuario.id, departamentoId, esJefe: true, departamento: { activo: true } },
-      relations: { departamento: true },
-    });
+  /**
+   * "Datos históricos" es un archivo: solo se suben documentos y se crean carpetas.
+   * 403 si alguno de esos departamentos es el histórico (aplica también al ADMIN).
+   */
+  async exigirNoHistorico(...departamentoIds: string[]): Promise<void> {
+    const ids = [...new Set(departamentoIds)];
+    const filas: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM departamentos WHERE id = ANY($1::uuid[]) AND es_historico`,
+      [ids],
+    );
+    if (filas.length > 0) throw new ForbiddenException(SOLO_SUBIR_HISTORICO);
   }
 
-  /** Departamentos (activos) donde es jefe. null = todos (ADMIN). */
-  async departamentosQueDirige(usuario: UsuarioSesion): Promise<string[] | null> {
-    if (usuario.rol === 'ADMIN') return null;
-    const filas = await this.membresias.find({
-      where: { usuarioId: usuario.id, esJefe: true, departamento: { activo: true } },
+  // ---------- Jefes y aprobaciones ----------
+
+  /**
+   * ¿Puede aprobar en ese departamento (activo)? Sin lanzar error
+   * Si: ADMIN, el jefe y quien tiene el permiso "puede aprobar"
+   */
+  async puedeAprobar(usuario: UsuarioSesion, departamentoId: string): Promise<boolean> {
+    if (usuario.rol === 'ADMIN') return true;
+    const membresia = await this.membresias.findOne({
+      where: { usuarioId: usuario.id, departamentoId, departamento: DEPARTAMENTO_USABLE },
       relations: { departamento: true },
     });
-    return filas.map((f) => f.departamentoId);
+    return membresia ? tienePermiso(membresia, 'aprobar') : false;
+  }
+
+  /** Departamentos (activos) donde puede aprobar. null = todos (ADMIN). */
+  async departamentosQueAprueba(usuario: UsuarioSesion): Promise<string[] | null> {
+    if (usuario.rol === 'ADMIN') return null;
+    const filas = await this.membresias.find({
+      where: { usuarioId: usuario.id, departamento: DEPARTAMENTO_USABLE },
+      relations: { departamento: true },
+    });
+    return filas.filter((f) => tienePermiso(f, 'aprobar')).map((f) => f.departamentoId);
   }
 
   /**
    * Agrega a una consulta de documentos (alias `d`) el filtro de aprobación:
-   * lo pendiente o rechazado solo lo ven quien lo subió y el jefe.
+   * los PENDIENTES o RECHAZADOS solo los ve quien los subió y quien puede aprobar ahí.
    */
-  filtrarPorAprobacion<T extends ObjectLiteral>(
-    consulta: SelectQueryBuilder<T>,
-    usuario: UsuarioSesion,
-  ): SelectQueryBuilder<T> {
+  filtrarPorAprobacion<T extends ObjectLiteral>(consulta: SelectQueryBuilder<T>, usuario: UsuarioSesion): SelectQueryBuilder<T> {
     if (usuario.rol === 'ADMIN') return consulta;
     return consulta.andWhere(CONDICION_APROBACION, {
       aprobacionCorreo: usuario.correo,
@@ -156,7 +181,7 @@ export class AccesoService {
     const filas: { departamento_id: string; tipo_documento_id: number }[] = await this.dataSource.query(
       `SELECT dt.departamento_id, dt.tipo_documento_id
          FROM usuario_departamentos ud
-         JOIN departamentos dep      ON dep.id = ud.departamento_id AND dep.activo
+         JOIN departamentos dep      ON dep.id = ud.departamento_id AND dep.activo AND NOT dep.es_historico
          JOIN departamento_tipos dt  ON dt.departamento_id = ud.departamento_id
         WHERE ud.usuario_id = $1
           AND (ud.es_jefe OR EXISTS (

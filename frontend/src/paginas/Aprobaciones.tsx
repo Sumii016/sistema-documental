@@ -99,13 +99,14 @@ function Etiqueta({ texto, clase }: { texto: string; clase: string }) {
 
 /**
  * Aprobaciones:
- *  - Jefe (o ADMIN): documentos nuevos y solicitudes de edición de SUS departamentos por revisar.
+ *  - Quien aprueba (jefe, permiso "Aprobar" o ADMIN): documentos y solicitudes de SUS departamentos por revisar.
  *  - Todos: lo que yo envié (documentos por aprobar o rechazados, y mis solicitudes de edición).
  * El backend decide quién puede aprobar; aquí solo se muestran los botones.
  */
 export default function Aprobaciones() {
   const { departamentos } = useSesion();
-  const esJefe = departamentos.some((d) => d.esJefe); // ADMIN llega con esJefe en todos
+  // jefe o con el permiso "Aprobar" en algún departamento (ADMIN llega con todo en todos)
+  const esJefe = departamentos.some((d) => d.esJefe || d.puedeAprobar);
   const [version, setVersion] = useState(0);
   const [estado, setEstado] = useState<Estado | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);

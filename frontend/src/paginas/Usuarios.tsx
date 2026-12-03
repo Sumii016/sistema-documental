@@ -22,7 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { api, ErrorApi } from '@/api';
-import { generarContrasena } from '@/lib/contrasena';
+import { generarContrasena, MAX_CONTRASENA, MIN_CONTRASENA, REGLA_CONTRASENA } from '@/lib/contrasena';
 import { fechaHora } from '@/lib/formato';
 import { useSesion } from '@/sesion';
 import { NOMBRE_ROL, type Rol, type UsuarioAdmin } from '@/tipos';
@@ -36,7 +36,6 @@ const COLOR_ROL: Record<Rol, string> = {
   ADMIN: 'bg-[#232323] text-white',
   USUARIO: 'bg-slate-100 text-slate-700',
 };
-const MIN_CONTRASENA = 12;
 
 type Dialogo =
   | { tipo: 'crear' }
@@ -64,7 +63,9 @@ function CampoContrasena({ id, valor, cambiar }: { id: string; valor: string; ca
       <Label htmlFor={id}>Contraseña</Label>
       <div className="flex gap-2">
         <Input id={id} value={valor} onChange={(e) => cambiar(e.target.value)} required
-          minLength={MIN_CONTRASENA} maxLength={128} autoComplete="new-password" className="font-mono" />
+          minLength={MIN_CONTRASENA} maxLength={MAX_CONTRASENA} autoComplete="new-password" className="font-mono"
+          // el navegador avisa antes de enviar; el backend vuelve a revisar
+          pattern="(?=.*\p{L})(?=.*\d).+" title={REGLA_CONTRASENA} />
         <Button type="button" variant="outline" size="icon" aria-label="Generar contraseña segura"
           onClick={() => cambiar(generarContrasena())}>
           <RefreshCw aria-hidden="true" />
@@ -75,7 +76,7 @@ function CampoContrasena({ id, valor, cambiar }: { id: string; valor: string; ca
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Mínimo {MIN_CONTRASENA} caracteres. Entrégala en persona o por un medio aprobado por TI, nunca por chat.
+        {REGLA_CONTRASENA} Entrégala en persona o por un medio aprobado por TI, nunca por chat.
       </p>
     </div>
   );

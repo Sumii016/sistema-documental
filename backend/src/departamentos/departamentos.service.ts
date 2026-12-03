@@ -30,6 +30,8 @@ export interface MiDepartamento {
   puedeSubir: boolean;
   puedeDescargar: boolean;
   puedeCrearCarpetas: boolean;
+  puedeAprobar: boolean; // jefe o con el permiso "puede aprobar"
+  esHistorico: boolean; // "Datos históricos": solo ADMIN
   /** submódulos que ve en este departamento (sin contar "Otro"). null = todos (ADMIN) */
   tipoIds: number[] | null;
 }
@@ -52,6 +54,7 @@ export interface Miembro {
   puedeSubir: boolean;
   puedeDescargar: boolean;
   puedeCrearCarpetas: boolean;
+  puedeAprobar: boolean;
   /** submódulos que su jefe le asignó (el jefe ve todos los del departamento) */
   tipoIds: number[];
   asignadoEn: Date;
@@ -117,19 +120,23 @@ export class DepartamentosService {
         where: { activo: true },
         order: { nombre: 'ASC' },
       });
+      // en "Datos históricos" el ADMIN solo sube y crea carpetas: sin Equipo, sin editar, mover ni borrar
       return todos.map((d) => ({
         id: d.id,
         nombre: d.nombre,
-        esJefe: true,
+        esJefe: !d.esHistorico,
         puedeSubir: true,
         puedeDescargar: true,
         puedeCrearCarpetas: true,
+        puedeAprobar: !d.esHistorico,
+        esHistorico: d.esHistorico,
         tipoIds: null,
       }));
     }
     const tipos = (await this.acceso.tiposPorDepartamento(usuario)) ?? new Map<string, number[]>();
     const filas = await this.membresias.find({
-      where: { usuarioId: usuario.id, departamento: { activo: true } },
+      // el histórico nunca sale aquí: es solo del ADMIN
+      where: { usuarioId: usuario.id, departamento: { activo: true, esHistorico: false } },
       relations: { departamento: true },
       order: { departamento: { nombre: 'ASC' } },
     });
@@ -141,6 +148,8 @@ export class DepartamentosService {
       puedeSubir: tienePermiso(m, 'subir'),
       puedeDescargar: tienePermiso(m, 'descargar'),
       puedeCrearCarpetas: tienePermiso(m, 'crearCarpetas'),
+      puedeAprobar: tienePermiso(m, 'aprobar'),
+      esHistorico: false, // nadie es miembro del histórico
       tipoIds: tipos.get(m.departamentoId) ?? [],
     }));
   }
@@ -196,6 +205,10 @@ export class DepartamentosService {
     actual: UsuarioSesion,
   ): Promise<Miembro> {
     await this.exigirAdministrar(actual, departamentoId);
+    const departamento = await this.obtener(departamentoId);
+    if (departamento.esHistorico) {
+      throw new BadRequestException('Datos históricos es solo del administrador: no se le agregan personas');
+    }
     if (dto.esJefe !== undefined && actual.rol !== 'ADMIN') {
       throw new ForbiddenException('Solo un administrador puede nombrar jefes');
     }
@@ -211,6 +224,7 @@ export class DepartamentosService {
         puedeSubir: dto.puedeSubir ?? true,
         puedeDescargar: dto.puedeDescargar ?? true,
         puedeCrearCarpetas: dto.puedeCrearCarpetas ?? false,
+        puedeAprobar: dto.puedeAprobar ?? false,
       });
     } catch (e) {
       if (esDuplicado(e)) throw new ConflictException('La persona ya pertenece a este departamento');
@@ -235,6 +249,7 @@ export class DepartamentosService {
     if (dto.puedeSubir !== undefined) cambios.puedeSubir = dto.puedeSubir;
     if (dto.puedeDescargar !== undefined) cambios.puedeDescargar = dto.puedeDescargar;
     if (dto.puedeCrearCarpetas !== undefined) cambios.puedeCrearCarpetas = dto.puedeCrearCarpetas;
+    if (dto.puedeAprobar !== undefined) cambios.puedeAprobar = dto.puedeAprobar;
     if (Object.keys(cambios).length === 0 && dto.tipoIds === undefined) {
       throw new BadRequestException('Envíe al menos un permiso para cambiar');
     }
@@ -389,6 +404,7 @@ function aMiembro(m: UsuarioDepartamento, tipoIds: number[]): Miembro {
     puedeSubir: m.puedeSubir,
     puedeDescargar: m.puedeDescargar,
     puedeCrearCarpetas: m.puedeCrearCarpetas,
+    puedeAprobar: m.puedeAprobar,
     tipoIds,
     asignadoEn: m.asignadoEn,
   };

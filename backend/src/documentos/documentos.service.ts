@@ -158,7 +158,7 @@ export class DocumentosService {
 
     // 4. Aprobación: lo que sube el jefe del departamento (o ADMIN) entra aprobado;
     //    lo de los demás espera a que el jefe lo revise
-    const autoAprobado = await this.acceso.esJefeOAdmin(usuario, dto.departamentoId);
+    const autoAprobado = await this.acceso.puedeAprobar(usuario, dto.departamentoId);
 
     // 5. Guardar: fila + archivo, todo o nada
     const id = randomUUID();
@@ -327,11 +327,12 @@ export class DocumentosService {
    */
   async actualizar(id: string, dto: ActualizarDocumentoDto, usuario: UsuarioSesion): Promise<EdicionHecha> {
     const documento = await this.conAcceso(id, usuario, 'subir');
+    await this.acceso.exigirNoHistorico(documento.departamentoId); // Datos históricos: no se edita, mueve ni borra
 
     // 1. ¿Con qué permiso edita? (antes de revisar los datos: sin permiso, 403 y nada más)
-    const esJefe = await this.acceso.esJefeOAdmin(usuario, documento.departamentoId);
+    const aprueba = await this.acceso.puedeAprobar(usuario, documento.departamentoId);
     const propioSinAprobar = documento.estadoAprobacion !== 'APROBADO' && documento.subidoPor === usuario.correo;
-    const necesitaSolicitud = !esJefe && !propioSinAprobar;
+    const necesitaSolicitud = !aprueba && !propioSinAprobar;
 
     if (necesitaSolicitud) {
       const tienePermiso = await this.dataSource.getRepository(SolicitudEdicion).existsBy({
@@ -344,7 +345,7 @@ export class DocumentosService {
           'Para editar este documento necesita permiso del jefe: solicítelo con una justificación',
         );
       }
-    } else if (esJefe && !propioSinAprobar && !dto.justificacion) {
+  } else if (aprueba && !propioSinAprobar && !dto.justificacion) {
       throw new BadRequestException('Escriba la justificación de la edición (mínimo 10 caracteres)');
     }
 
@@ -400,6 +401,7 @@ export class DocumentosService {
   /** Mover a otra carpeta DEL MISMO departamento (null = raíz). Requiere permiso de subir. */
   async mover(id: string, carpetaId: string | null, usuario: UsuarioSesion) {
     const documento = await this.conAcceso(id, usuario, 'subir');
+    await this.acceso.exigirNoHistorico(documento.departamentoId); // Datos históricos: no se edita, mueve ni borra
     if ((documento.carpetaId ?? null) === carpetaId) {
       throw new BadRequestException('El documento ya está en esa carpeta');
     }
@@ -431,6 +433,7 @@ export class DocumentosService {
         porDia: dias.map((fecha) => ({ fecha, cantidad: 0 })),
         porTipo: [],
         recientes: [],
+        usuarios: null,
       };
     }
 
@@ -506,7 +509,17 @@ export class DocumentosService {
       porDia,
       porTipo,
       recientes,
+      // solo ADMIN (su panel de Inicio): cuántas personas tienen cuenta. Nunca datos de las personas
+      usuarios: usuario.rol === 'ADMIN' ? await this.contarUsuarios() : null,
     };
+  }
+
+  /** Usuarios registrados: activos y en total (los desactivados no pueden entrar) */
+  private async contarUsuarios(): Promise<{ activos: number; total: number }> {
+    const [fila] = (await this.dataSource.query(
+      `SELECT CAST(count(*) FILTER (WHERE activo) AS int) AS activos, CAST(count(*) AS int) AS total FROM usuarios`,
+    )) as { activos: number; total: number }[];
+    return { activos: Number(fila?.activos ?? 0), total: Number(fila?.total ?? 0) };
   }
 
   /** tipos de venta que existen en MIS departamentos (para el filtro de Facturas Cliente) */
@@ -530,6 +543,7 @@ export class DocumentosService {
 
   async eliminar(id: string, usuario: UsuarioSesion): Promise<Documento> {
     const documento = await this.conAcceso(id, usuario, 'administrar');
+    await this.acceso.exigirNoHistorico(documento.departamentoId); // Datos históricos: no se edita, mueve ni borra
     await this.documentos.update({ id }, { eliminadoEn: new Date(), eliminadoPor: usuario.id });
     return documento;
   }
@@ -657,7 +671,7 @@ export class DocumentosService {
     if (
       documento.estadoAprobacion !== 'APROBADO' &&
       documento.subidoPor !== usuario.correo &&
-      !(await this.acceso.esJefeOAdmin(usuario, documento.departamentoId))
+      !(await this.acceso.puedeAprobar(usuario, documento.departamentoId))
     ) {
       throw new NotFoundException('No encontrado');
     }

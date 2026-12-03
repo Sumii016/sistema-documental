@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
-  Blocks, Building2, ChevronRight, ClipboardCheck, LayoutDashboard, ChevronsUpDown, Folder, History, LogOut,
+  Archive, Blocks, Building2, ChevronRight, ClipboardCheck, LayoutDashboard, ChevronsUpDown, Folder, History, LogOut,
   Trash2, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -93,10 +93,13 @@ function migasDe(ruta: string, sub: string, departamentos: MiDepartamento[], arb
   }
   const depto = /^\/departamentos\/([^/]+)(\/equipo)?/.exec(ruta);
   if (depto) {
-    const nombre = departamentos.find((d) => String(d.id) === depto[1])?.nombre ?? 'Departamento';
+    const encontrado = departamentos.find((d) => String(d.id) === depto[1]);
+    const nombre = encontrado?.nombre ?? 'Departamento';
+    // el histórico vive en Administración, no en Departamentos
+    const grupo = encontrado?.esHistorico ? 'Administración' : 'Departamentos';
     return depto[2]
-      ? [{ texto: 'Departamentos' }, { texto: nombre, ruta: `/departamentos/${depto[1]}` }, { texto: 'Equipo' }]
-      : [{ texto: 'Departamentos' }, { texto: nombre }];
+      ? [{ texto: grupo }, { texto: nombre, ruta: `/departamentos/${depto[1]}` }, { texto: 'Equipo' }]
+      : [{ texto: grupo }, { texto: nombre }];
   }
   if (ruta.startsWith('/documentos/')) return [{ texto: 'Documentos' }, { texto: 'Detalle' }];
   if (ruta.startsWith('/admin/') || ruta === '/usuarios' || ruta === '/actividad') {
@@ -352,8 +355,8 @@ export default function Plantilla() {
   const sub = params.get('sub') ?? '';
   const [arbol, setArbol] = useState<Arbol>({ modulos: [], sueltos: [] });
   const [versionModulos, setVersionModulos] = useState(0);
-  const [porRevisar, setPorRevisar] = useState(0); // aprobaciones pendientes (solo jefes y ADMIN)
-  const esJefe = departamentos.some((d) => d.esJefe);
+  const [porRevisar, setPorRevisar] = useState(0); // aprobaciones pendientes (solo quien aprueba)
+  const esJefe = departamentos.some((d) => d.esJefe || d.puedeAprobar); // jefe o permiso "Aprobar"
 
   // Módulos y submódulos activos. Se recargan cuando el ADMIN los cambia.
   useEffect(() => alCambiarModulos(() => setVersionModulos((v) => v + 1)), []);
@@ -390,23 +393,34 @@ export default function Plantilla() {
   const puedeVer = (o: Opcion) => o.visible !== false;
 
   // Herramientas generales
-    const PRINCIPAL: Opcion[] = [
+  const PRINCIPAL: Opcion[] = [
     { ruta: '/', texto: 'Inicio', icono: LayoutDashboard },
     // todos: lo que envié. Jefes y ADMIN: además lo que deben revisar (con el número)
     { ruta: '/aprobaciones', texto: 'Aprobaciones', icono: ClipboardCheck, contador: esJefe ? porRevisar : 0 },
   ];
 
+  // "Datos históricos" no va con los departamentos: va en Administración
+  const historico = departamentos.find((d) => d.esHistorico);
+
   // Un acceso por cada departamento del usuario (ADMIN: todos)
-  const DEPARTAMENTOS: Opcion[] = departamentos.map((d) => ({
-    ruta: `/departamentos/${d.id}`,
-    texto: d.nombre,
-    icono: Folder,
-  }));
+  const DEPARTAMENTOS: Opcion[] = departamentos
+    .filter((d) => !d.esHistorico)
+    .map((d) => ({
+      ruta: `/departamentos/${d.id}`,
+      texto: d.nombre,
+      icono: Folder,
+    }));
 
   const ADMINISTRACION: Opcion[] = [
     { ruta: '/admin/departamentos', texto: 'Departamentos', icono: Building2, visible: esAdmin },
     { ruta: '/admin/modulos', texto: 'Módulos', icono: Blocks, visible: esAdmin },
     { ruta: '/usuarios', texto: 'Usuarios', icono: Users, visible: esAdmin },
+    {
+      ruta: historico ? `/departamentos/${historico.id}` : '/admin/departamentos',
+      texto: 'Datos históricos',
+      icono: Archive,
+      visible: esAdmin && !!historico,
+    },
     { ruta: '/admin/papelera', texto: 'Papelera', icono: Trash2, visible: esAdmin },
     { ruta: '/actividad', texto: 'Actividad', icono: History, visible: esAdmin },
   ];
@@ -441,7 +455,7 @@ export default function Plantilla() {
         </Sidebar>
 
       <SidebarInset className="sgd-workspace bg-transparent">
-        <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b border-white/60 bg-white/55 px-4 shadow-[0_8px_24px_-18px_color-mix(in_srgb,var(--marca-oscuro)_35%,transparent)] backdrop-blur-xl sm:px-6">
+        <header className="flex h-16 items-center gap-3 border-b border-white/60 bg-white/55 px-4 shadow-[0_8px_24px_-18px_color-mix(in_srgb,var(--marca-oscuro)_35%,transparent)] backdrop-blur-xl sm:px-6">
           <SidebarTrigger aria-label="Mostrar u ocultar el menú" className="-ml-1" />
           <div aria-hidden="true" className="h-5 w-px bg-border" />
           <Migas migas={migasDe(pathname, sub, departamentos, arbol)} />

@@ -168,7 +168,7 @@ export class DepartamentosController {
   @Post(':id/miembros')
   @ApiOperation({
     summary: 'Agregar una persona al departamento',
-    description: 'Por defecto puede subir y descargar, pero no crear carpetas. Solo ADMIN envía esJefe.',
+    description: 'Por defecto puede subir y descargar, pero no crear carpetas ni aprobar. Solo ADMIN envía esJefe.',
   })
   @ApiCreatedResponse({ description: 'Agregada' })
   @ApiConflictResponse({ description: 'Ya pertenece al departamento' })

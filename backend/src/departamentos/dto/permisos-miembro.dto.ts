@@ -24,6 +24,13 @@ export class PermisosMiembroDto {
   puedeCrearCarpetas?: boolean;
 
   @ApiPropertyOptional({
+    description: 'Por defecto: false. Aprueba o rechaza documentos y permisos de edición, como el jefe',
+  })
+  @IsOptional()
+  @IsBoolean()
+  puedeAprobar?: boolean;
+
+  @ApiPropertyOptional({
     type: [Number],
     description: 'Submódulos (ids de tipos de documento) que ve en este departamento. Reemplaza la lista anterior. Deben ser del departamento.',
   })

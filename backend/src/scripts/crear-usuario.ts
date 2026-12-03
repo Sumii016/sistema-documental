@@ -2,7 +2,9 @@ import { createInterface } from 'node:readline/promises';
 import fuenteDatos from '../database/data-source';
 import {
   cifrarContrasena,
+  contrasenaValida,
   MAX_CONTRASENA,
+  MENSAJE_CONTRASENA,
   MIN_CONTRASENA,
 } from '../usuarios/contrasenas';
 import { Rol, ROLES } from '../usuarios/usuario.entity';
@@ -28,20 +30,14 @@ async function principal() {
     throw new Error(`Rol inválido. Opciones: ${ROLES.join(', ')}`);
 
   const contrasena = await preguntarOculto(
-    `Contraseña (${MIN_CONTRASENA}-${MAX_CONTRASENA} caracteres): `,
+    `Contraseña (${MIN_CONTRASENA}-${MAX_CONTRASENA} caracteres, con letra y número): `,
   );
   const confirmacion = await preguntarOculto('Repite la contraseña: ');
 
   if (contrasena !== confirmacion)
     throw new Error('Las contraseñas no coinciden');
-  if (
-    contrasena.length < MIN_CONTRASENA ||
-    contrasena.length > MAX_CONTRASENA
-  ) {
-    throw new Error(
-      `La contraseña debe tener entre ${MIN_CONTRASENA} y ${MAX_CONTRASENA} caracteres`,
-    );
-  }
+  // misma regla que la API: largo, al menos una letra y un número
+  if (!contrasenaValida(contrasena)) throw new Error(MENSAJE_CONTRASENA);
 
   const hash = await cifrarContrasena(contrasena);
 

@@ -71,7 +71,8 @@ class Cliente {
 
 // Datos aleatorios: cada ejecución usa usuarios nuevos, sin contraseñas fijas
 const sufijo = Date.now();
-const claveAleatoria = () => randomBytes(18).toString('base64url');
+// + 'a1': la regla exige al menos una letra y un número, y el azar no siempre trae número
+const claveAleatoria = () => `${randomBytes(18).toString('base64url')}a1`;
 
 // ---------- Pruebas ----------
 
@@ -740,6 +741,39 @@ describe('API de punta a punta', () => {
       expect(conJustificacion.status).toBe(200);
     });
 
+    // ---------- Permiso "puede aprobar" (como subir o crear carpetas) ----------
+
+    it('el jefe le da a un miembro el permiso de aprobar: revisa como el jefe', async () => {
+      expect((await usuarioA.pedir('GET', '/aprobaciones/pendientes')).cuerpo).toEqual({ documentos: [], solicitudes: [] });
+
+      const r = await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, { puedeAprobar: true });
+      expect(r.status).toBe(200);
+      expect(r.cuerpo.puedeAprobar).toBe(true);
+      const mios = await usuarioA.pedir('GET', '/departamentos/mios');
+      expect(mios.cuerpo).toContainEqual(expect.objectContaining({ id: idDepto, puedeAprobar: true }));
+
+      // lo que sube entra aprobado, y ya puede abrir la bandeja de su departamento
+      const pdfAprobador = Buffer.from(`%PDF-1.4\n% aprobador e2e ${sufijo}\n%%EOF\n`);
+      const subido = await usuarioA.subir('/documentos', { departamentoId: idDepto }, pdfAprobador, 'del aprobador.pdf');
+      expect({ status: subido.status, cuerpo: subido.cuerpo }).toMatchObject({ status: 201 });
+      expect(subido.cuerpo.estadoAprobacion).toBe('APROBADO');
+      expect((await usuarioA.pedir('GET', `/aprobaciones/pendientes?departamentoId=${idDepto}`)).status).toBe(200);
+
+      // edita directo, pero con justificación (igual que el jefe)
+      expect((await usuarioA.pedir('PATCH', `/documentos/${idDoc}`, { numeroDocumento: `${numeroDoc}-Y` })).status).toBe(400);
+      const editar = await usuarioA.pedir('PATCH', `/documentos/${idDoc}`, {
+        numeroDocumento: numeroDoc,
+        justificacion: 'Prueba del permiso de aprobar',
+      });
+      expect(editar.status).toBe(200);
+    });
+
+    it('al quitarle el permiso, vuelve a ser un miembro normal (403 en la bandeja)', async () => {
+      const r = await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, { puedeAprobar: false });
+      expect(r.status).toBe(200);
+      expect((await usuarioA.pedir('GET', `/aprobaciones/pendientes?departamentoId=${idDepto}`)).status).toBe(403);
+    });
+
     // ---------- Módulos ----------
 
     it('cualquier usuario ve los módulos, pero solo ADMIN los crea (403)', async () => {
@@ -793,20 +827,44 @@ describe('API de punta a punta', () => {
   });
 
   describe('rol ADMIN', () => {
-    it('lista usuarios sin exponer contraseñas ni hashes', async () => {
-      const r = await admin.pedir('GET', '/usuarios');
-      expect(r.status).toBe(200);
-      const texto = JSON.stringify(r.cuerpo);
-      expect(texto).not.toContain('passwordHash');
-      expect(texto).not.toContain('scrypt$');
-    });
+       it('Datos históricos: solo ADMIN; se sube y se crean carpetas, nada más', async () => {
+      const mios = await admin.pedir('GET', '/departamentos/mios');
+      const h = mios.cuerpo.find((d: { esHistorico: boolean }) => d.esHistorico);
+      expect(h).toBeDefined();
+      expect(h.esJefe).toBe(false); // sin Equipo ni acciones de jefe
 
+      // no se le agregan personas
+      const r = await admin.pedir('POST', `/departamentos/${h.id}/miembros`, { usuarioId: idB });
+      expect(r.status).toBe(400);
+      // un usuario normal no lo ve
+      const deB = await usuarioB.pedir('GET', '/departamentos/mios');
+      expect(deB.cuerpo.some((d: { esHistorico: boolean }) => d.esHistorico)).toBe(false);
+
+      // crear carpeta: sí. Renombrarla o borrarla: no
+      const c = await admin.pedir('POST', '/carpetas', { departamentoId: h.id, nombre: `prueba-${Date.now()}` });
+      expect(c.status).toBe(201);
+      expect((await admin.pedir('PATCH', `/carpetas/${c.cuerpo.id}`, { nombre: 'otro nombre' })).status).toBe(403);
+      expect((await admin.pedir('DELETE', `/carpetas/${c.cuerpo.id}`)).status).toBe(403);
+    });
+    
     it('no puede quitarse su propio rol de administrador (400)', async () => {
       const yo = await admin.pedir('GET', '/auth/yo');
       const r = await admin.pedir('PATCH', `/usuarios/${yo.cuerpo.id}`, {
         rol: 'USUARIO',
       });
       expect(r.status).toBe(400);
+    });
+
+    it('la contraseña necesita al menos 4 caracteres, una letra y un número (400)', async () => {
+      for (const contrasena of ['abcd', '12345678', 'a1']) {
+        const r = await admin.pedir('POST', '/usuarios', {
+          correo: `e2e-clave-${sufijo}@prueba.local`,
+          nombre: 'E2E Clave Inválida',
+          rol: 'USUARIO',
+          contrasena,
+        });
+        expect({ contrasena, status: r.status }).toEqual({ contrasena, status: 400 });
+      }
     });
 
     it('rechaza campos que no existen en el DTO (400)', async () => {

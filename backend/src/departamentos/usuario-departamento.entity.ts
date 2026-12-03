@@ -24,6 +24,10 @@ export class UsuarioDepartamento {
     @Column({ name: 'puede_crear_carpetas', default: false })
     puedeCrearCarpetas!: boolean;
 
+    // revisa como el jefe: aprueba o rechaza documentos y permisos de edicion
+    @Column({ name: 'puede_aprobar', default: false })
+    puedeAprobar!: boolean;
+
     @CreateDateColumn({ name: 'asignado_en', type: 'timestamptz' })
     asignadoEn!: Date;
 

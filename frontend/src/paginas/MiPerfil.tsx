@@ -7,12 +7,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api, ErrorApi } from '@/api';
+import { contrasenaValida, MAX_CONTRASENA, MIN_CONTRASENA, REGLA_CONTRASENA } from '@/lib/contrasena';
 import { useSesion } from '@/sesion';
 import { NOMBRE_ROL, type MiDepartamento } from '@/tipos';
 
-// Igual que el backend (MIN_CONTRASENA / MAX_CONTRASENA)
-const MIN = 12;
-const MAX = 128;
+// Igual que el backend: ver lib/contrasena.ts
+const MIN = MIN_CONTRASENA;
+const MAX = MAX_CONTRASENA;
 
 // ============================================================
 // Piezas (fuera del componente: no se recrean en cada render)
@@ -27,7 +28,7 @@ function iniciales(nombre: string): string {
     .join('');
 }
 
-/** Qué tan segura es la contraseña (0 a 4). Solo orienta: la regla obligatoria es el largo. */
+/** Qué tan segura es la contraseña (0 a 4). Solo orienta: lo obligatorio es el largo, una letra y un número. */
 function fuerza(c: string): { puntos: number; texto: string; color: string } {
   if (!c) return { puntos: 0, texto: '', color: '' };
   let puntos = 0;
@@ -36,6 +37,7 @@ function fuerza(c: string): { puntos: number; texto: string; color: string } {
   if (/[a-z]/.test(c) && /[A-Z]/.test(c)) puntos++;
   if (/\d/.test(c) && /[^A-Za-z0-9]/.test(c)) puntos++;
   if (c.length < MIN) return { puntos: 1, texto: `Muy corta (mínimo ${MIN})`, color: 'bg-rose-500' };
+  if (!contrasenaValida(c)) return { puntos: 1, texto: 'Falta una letra o un número', color: 'bg-rose-500' };
   const niveles = [
     { texto: 'Débil', color: 'bg-rose-500' },
     { texto: 'Débil', color: 'bg-rose-500' },
@@ -135,7 +137,7 @@ export default function MiPerfil() {
   const f = fuerza(nueva);
   const noCoinciden = repetir.length > 0 && repetir !== nueva;
   const igualALaActual = nueva.length > 0 && nueva === actual;
-  const listo = actual.length > 0 && nueva.length >= MIN && nueva === repetir && !igualALaActual;
+  const listo = actual.length > 0 && contrasenaValida(nueva) && nueva === repetir && !igualALaActual;
 
   async function cambiar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -286,7 +288,7 @@ export default function MiPerfil() {
               </div>
 
               <ul className="flex flex-col gap-1 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">
-                <li>• Mínimo {MIN} caracteres. Una frase larga es fácil de recordar y difícil de adivinar.</li>
+                <li>• {REGLA_CONTRASENA} Entre más larga, más segura: una frase es fácil de recordar y difícil de adivinar.</li>
                 <li>• No uses la misma contraseña de tu correo u otros sistemas.</li>
                 <li>• Nadie te la va a pedir, ni el administrador.</li>
               </ul>

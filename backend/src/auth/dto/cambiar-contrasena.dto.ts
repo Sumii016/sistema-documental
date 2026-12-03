@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, Length } from 'class-validator';
-import { MAX_CONTRASENA, MIN_CONTRASENA } from '../../usuarios/contrasenas';
+import { IsString, Length, Matches } from 'class-validator';
+import { MAX_CONTRASENA, MENSAJE_CONTRASENA, MIN_CONTRASENA, PATRON_CONTRASENA } from '../../usuarios/contrasenas';
 
 export class CambiarContrasenaDto {
   @ApiProperty({ format: 'password', description: 'La contraseña que usa ahora' })
@@ -15,6 +15,7 @@ export class CambiarContrasenaDto {
     description: 'La contraseña nueva (mismas reglas que al crear el usuario)',
   })
   @IsString()
-  @Length(MIN_CONTRASENA, MAX_CONTRASENA)
+  @Length(MIN_CONTRASENA, MAX_CONTRASENA, { message: MENSAJE_CONTRASENA })
+  @Matches(PATRON_CONTRASENA, { message: MENSAJE_CONTRASENA })
   nueva!: string;
 }

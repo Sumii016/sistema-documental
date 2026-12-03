@@ -103,7 +103,8 @@ export default function DetalleDocumento() {
 
   // 4. ¿puedo editar? (directo, con permiso aprobado, o tengo que pedirlo)
   const permisos = doc ? permisosEn(doc.departamentoId) : undefined;
-  const puedeSubir = Boolean(permisos?.esJefe || permisos?.puedeSubir);
+  // en "Datos históricos" no se edita ni se pide permiso de edición
+  const puedeSubir = Boolean(permisos?.esJefe || permisos?.puedeSubir) && !permisos?.esHistorico;
   const estadoAprobacion = doc?.estadoAprobacion;
   useEffect(() => {
     if (!docId || !puedeSubir) return;
@@ -179,7 +180,8 @@ export default function DetalleDocumento() {
   }
 
   const puedeDescargar = Boolean(permisos?.puedeDescargar);
-  const esJefeAqui = Boolean(permisos?.esJefe); // ADMIN llega con esJefe en todos
+  // jefe o con el permiso "Aprobar" en este departamento (ADMIN llega con todo)
+  const esJefeAqui = Boolean(permisos?.esJefe || permisos?.puedeAprobar);
   const esMio = Boolean(doc && usuario && doc.subidoPor === usuario.correo);
   const infoEdicion = edicion && edicion.docId === docId ? edicion.datos : null;
   const solicitud = infoEdicion?.solicitud ?? null;

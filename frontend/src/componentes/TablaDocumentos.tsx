@@ -189,7 +189,8 @@ export function AccionesDocumento({ d, alEliminar, alCambiar }: {
 }) {
   const { permisosEn } = useSesion();
   const permisos = permisosEn(d.departamentoId);
-  const puedeMover = Boolean(permisos?.esJefe || permisos?.puedeSubir);
+  // en "Datos históricos" no se mueve nada
+  const puedeMover = Boolean(permisos?.esJefe || permisos?.puedeSubir) && !permisos?.esHistorico;
   const [moviendo, setMoviendo] = useState(false); // diálogo abierto
   const [guardando, setGuardando] = useState(false);
 
