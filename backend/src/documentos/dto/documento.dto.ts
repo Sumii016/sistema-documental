@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { type Formato, NOMBRES_FORMATO } from '../tipos-archivo';
 
 // '' (campo vacio del formulario) = no enviado
@@ -15,6 +15,18 @@ const soloDigitos = ({ value }: { value: unknown }) => {
   return typeof l === 'string' ? l.replace(/[\s-]/g, '') : l;
 };
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+// campos propios del submódulo: en un formulario con archivo llegan como texto JSON
+const MAX_JSON = 5_000;
+const objetoJson = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  if (!value.trim()) return undefined;
+  if (value.length > MAX_JSON) return value; // demasiado grande: IsObject lo rechaza
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return value; // no es JSON: IsObject lo rechaza con 400
+  }
+};
 
 class DatosDocumento {
   @ApiPropertyOptional({ example: 'OTR', description: 'Código del tipo de documento. Por defecto: OTR (Otro)' })
@@ -76,6 +88,15 @@ class DatosDocumento {
   @IsString()
   @Length(1, 50)
   ordenCompra?: string;
+
+  @ApiPropertyOptional({
+    example: { numero_contrato: 'C-2026-045', fecha_firma: '2026-03-15' },
+    description: 'Campos propios del submódulo (los que configuró el ADMIN). Con archivo: como texto JSON',
+  })
+  @IsOptional()
+  @Transform(objetoJson)
+  @IsObject({ message: 'datos debe ser un objeto JSON' })
+  datos?: Record<string, unknown>;
 }
 
 export class SubirDocumentoDto extends DatosDocumento {
@@ -94,6 +115,31 @@ export class SubirDocumentoDto extends DatosDocumento {
 export class SubirDocumentoConArchivoDto extends SubirDocumentoDto {
   @ApiProperty({ type: 'string', format: 'binary', description: 'PDF, PNG, JPEG o Excel (máx. 20 MB)' })
   archivo!: unknown;
+}
+
+/** Carga masiva: el MISMO departamento, carpeta y submódulo para todos los archivos del lote */
+export class SubirLoteDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  departamentoId!: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Sin carpeta = raíz del departamento' })
+  @IsOptional()
+  @Transform(limpiar)
+  @IsUUID()
+  carpetaId?: string;
+
+  @ApiPropertyOptional({ example: 'OTR', description: 'Submódulo de todos los archivos. Por defecto: OTR (Otro)' })
+  @IsOptional()
+  @Transform(limpiar)
+  @Matches(/^[A-Z0-9_-]{2,20}$/)
+  tipo?: string;
+}
+
+// solo para que swagger muestre el botón de elegir varios archivos
+export class SubirLoteConArchivosDto extends SubirLoteDto {
+  @ApiProperty({ type: 'array', items: { type: 'string', format: 'binary' }, description: 'Hasta 10 archivos de 20 MB' })
+  archivos!: unknown[];
 }
 
 export class ActualizarDocumentoDto extends DatosDocumento {
@@ -218,6 +264,23 @@ export class BuscarDocumentosDto extends Paginacion {
   @IsOptional()
   @Matches(FECHA, { message: 'hasta debe tener formato AAAA-MM-DD' })
   hasta?: string;
+}
+
+/** Bandeja "Por clasificar" (paginada, opcional por departamento) */
+export class PorClasificarDto extends Paginacion {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  departamentoId?: string;
+}
+
+/** Aceptar la sugerencia (o elegir otro tipo), o descartarla (tipo: null) */
+export class ClasificarDto {
+  @ApiProperty({ nullable: true, example: 'CON', description: 'Código del tipo. null = descartar la sugerencia' })
+  // hay que mandarlo siempre: un cuerpo vacío no hace nada por accidente
+  @ValidateIf((o: ClasificarDto) => o.tipo !== null)
+  @Matches(/^[A-Z0-9_-]{2,20}$/)
+  tipo!: string | null;
 }
 
 export class PapeleraDocumentosDto {

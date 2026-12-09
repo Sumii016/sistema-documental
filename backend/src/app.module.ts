@@ -17,6 +17,7 @@ import { UsuariosModule } from './usuarios/usuarios.module';
 import { DepartamentosModule } from './departamentos/departamentos.module';
 import { CarpetasModule } from './carpetas/carpetas.module';
 import { DocumentosModule } from './documentos/documentos.module';
+import { EscaneosModule } from './escaneos/escaneos.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { DocumentosModule } from './documentos/documentos.module';
     DepartamentosModule,
     CarpetasModule,
     DocumentosModule,
+    EscaneosModule, // impresoras que escanean al SGD
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

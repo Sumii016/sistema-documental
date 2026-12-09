@@ -49,3 +49,16 @@ export const ESTADO_SOLICITUD: Record<EstadoSolicitud, { texto: string; clase: s
 /** Avisa a la app (menú, bandeja) que algo cambió en las aprobaciones */
 export const EVENTO_APROBACIONES = 'sgd:aprobaciones';
 export const avisarAprobaciones = () => window.dispatchEvent(new Event(EVENTO_APROBACIONES));
+// ---- Subir varios: también se aceptan .zip (se abren en el navegador) ----
+export const EXTENSIONES_CON_ZIP = `${EXTENSIONES_ACEPTADAS},.zip`;
+export const esZip = (f: File) =>
+    /\.zip$/i.test(f.name) || f.type === 'application/zip' || f.type === 'application/x-zip-compressed';
+
+/** Tipo por la extensión (los archivos que salen de un ZIP no traen tipo) */
+export function tipoPorNombre(nombre: string): string {
+    const ext = nombre.toLowerCase().split('.').pop();
+    const tipos: Record<string, string> = {
+        pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', xlsx: MIME_XLSX, xls: MIME_XLS,
+    };
+    return (ext && tipos[ext]) || '';
+}

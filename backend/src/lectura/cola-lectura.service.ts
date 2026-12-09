@@ -111,7 +111,14 @@ export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestr
     try {
       const contenido = await this.storage.obtener(trabajo.object_key);
       // Facturas Cliente usa su lector exacto, que además trae código de cliente, vendedor…
-      const { campos } = await this.lectura.leerCampos(contenido, trabajo.mime_type, trabajo.tipo_codigo);
+      const { campos, datos, sugerencia } = await this.lectura.leerCampos(
+        contenido,
+        trabajo.mime_type,
+        trabajo.tipo_codigo,
+      );
+      // "Por clasificar": solo si se subió como "Otro" y parece otro tipo (nunca se cambia solo)
+      const sugerido =
+        trabajo.tipo_codigo === 'OTR' && sugerencia && sugerencia.tipo !== 'OTR' ? sugerencia : undefined;
       const extra = campos as DatosFacturaCliente; // en los demas submodulos estos vienen vacios
       await this.dataSource.query(
         `UPDATE documentos
@@ -124,7 +131,13 @@ export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestr
                 codigo_cliente = COALESCE(codigo_cliente, $6),
                 vendedor = COALESCE(vendedor, $7),
                 tipo_venta = COALESCE(tipo_venta, $8),
-                orden_compra = COALESCE(orden_compra, $9)
+                orden_compra = COALESCE(orden_compra, $9),
+                -- campos propios del submódulo: lo que ya escribió una persona gana (va a la derecha)
+                datos = $10::jsonb || datos,
+                tipo_sugerido_id = COALESCE((SELECT t.id FROM tipos_documento t WHERE t.codigo = $11::varchar AND t.activo), tipo_sugerido_id),
+                motivo_sugerencia = CASE
+                  WHEN EXISTS (SELECT 1 FROM tipos_documento t WHERE t.codigo = $11::varchar AND t.activo) THEN $12::varchar
+                  ELSE motivo_sugerencia END
           WHERE id = $1`,
         [
           trabajo.id,
@@ -136,6 +149,9 @@ export class ColaLecturaService implements OnApplicationBootstrap, OnModuleDestr
           extra.vendedor ?? null,
           extra.tipoVenta?.toUpperCase() ?? null,
           extra.ordenCompra ?? null,
+          JSON.stringify(datos),
+          sugerido?.tipo ?? null,
+          sugerido?.motivo.slice(0, 300) ?? null,
         ],
       );
     } catch (e) {

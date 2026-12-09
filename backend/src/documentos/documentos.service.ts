@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,7 +13,8 @@ import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { Carpeta } from '../carpetas/carpeta.entity';
 import { AccesoService } from '../departamentos/acceso.service';
 import { Departamento } from '../departamentos/departamento.entity';
-import { escaparLike } from '../comun/archivos';
+import { escaparLike, nombreArchivo } from '../comun/archivos';
+import { validarDatos } from '../tipos-documento/campos';
 import { StorageService } from '../storage/storage.service';
 import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
 import { Documento, type EstadoAprobacion } from './documentos.entity';
@@ -21,7 +23,9 @@ import {
   ActualizarDocumentoDto,
   BuscarDocumentosDto,
   ListarDocumentosDto,
+  PorClasificarDto,
   SubirDocumentoDto,
+  SubirLoteDto,
 } from './dto/documento.dto';
 import { FORMATOS, MIME_XLS, MIME_XLSX, detectarTipoDocumento } from './tipos-archivo';
 
@@ -80,6 +84,8 @@ export interface DocumentoVista {
   vendedor: string | null;
   tipoVenta: string | null;
   ordenCompra: string | null;
+  /** campos propios del submódulo: { "numero_contrato": "C-2026-045" } */
+  datos: Record<string, string>;
   estadoLectura: string;
   departamentoId: string;
   departamento: string;
@@ -90,6 +96,14 @@ export interface DocumentoVista {
   estadoAprobacion: EstadoAprobacion;
   motivoRechazo: string | null;
   revisadoEn: Date | null;
+}
+
+/** Carga masiva: cómo le fue a cada archivo */
+export interface ResultadoArchivo {
+  nombre: string;
+  estado: 'SUBIDO' | 'REPETIDO' | 'ERROR';
+  mensaje?: string;
+  documento?: DocumentoVista;
 }
 
 /** Resultado de editar: el documento y por qué se editó (para la auditoría) */
@@ -119,6 +133,8 @@ export class DocumentosService {
     archivo: Express.Multer.File | undefined,
     dto: SubirDocumentoDto,
     usuario: UsuarioSesion,
+    // carga masiva: los obligatorios no se piden (la lectura los llena después y se corrigen al revisar)
+    opciones: { exigirObligatorios?: boolean } = {},
   ): Promise<DocumentoVista> {
     // 1. Permiso primero: quien no puede subir no debe averiguar nada más
     await this.acceso.exigir(usuario, dto.departamentoId, 'subir');
@@ -155,6 +171,10 @@ export class DocumentosService {
         tipoVenta: dto.tipoVenta,
       });
     }
+    // campos propios del submódulo: solo los definidos, cada uno en su formato
+    const datos = validarDatos(tipoDoc.campos, dto.datos ?? {}, {
+      exigirObligatorios: opciones.exigirObligatorios !== false,
+    });
 
     // 4. Aprobación: lo que sube el jefe del departamento (o ADMIN) entra aprobado;
     //    lo de los demás espera a que el jefe lo revise
@@ -175,7 +195,7 @@ export class DocumentosService {
         departamentoId: dto.departamentoId,
         carpetaId: dto.carpetaId ?? null,
         objectKey: clave,
-        nombreOriginal: archivo.originalname.slice(0, 255),
+        nombreOriginal: nombreArchivo(archivo.originalname).slice(0, 255),
         mimeType: tipo.mime,
         tamanoBytes: archivo.size,
         sha256,
@@ -188,6 +208,7 @@ export class DocumentosService {
         vendedor: dto.vendedor ?? null,
         tipoVenta: dto.tipoVenta?.toUpperCase() ?? null,
         ordenCompra: dto.ordenCompra ?? null,
+        datos,
         // Excel ya trae sus datos; PDF e imágenes esperan la lectura automática (B7)
         estadoLectura: esExcel ? 'NO_APLICA' : 'PENDIENTE',
         estadoAprobacion: autoAprobado ? 'APROBADO' : 'PENDIENTE',
@@ -198,6 +219,109 @@ export class DocumentosService {
     });
 
     return this.vista(id);
+  }
+
+  // ---------- Escaneos (impresoras) ----------
+
+  /**
+   * Un escaneo que dejó una impresora en su carpeta (lo llama el importador, no una persona).
+   * Entra SIEMPRE por aprobar, como "Otro", en el departamento y carpeta de esa impresora:
+   * el jefe (o quien tiene "Aprobar") lo revisa en Aprobaciones; la lectura sugiere el tipo.
+   * Mismas reglas de contenido que la subida normal: solo PDF/imagen reales, sin repetidos.
+   */
+  async importarEscaneo(
+    contenido: Buffer,
+    nombreArchivo: string,
+    destino: { departamentoId: string; carpetaId: string | null; origen: string },
+  ): Promise<{ estado: 'SUBIDO'; documento: DocumentoVista } | { estado: 'REPETIDO' | 'NO_PERMITIDO' }> {
+    // el departamento y la carpeta pueden haber cambiado desde que se configuró la impresora
+    const departamento = await this.dataSource
+      .getRepository(Departamento)
+      .findOneBy({ id: destino.departamentoId, activo: true });
+    if (!departamento) return { estado: 'NO_PERMITIDO' };
+    const carpeta = destino.carpetaId
+      ? await this.carpetas.findOneBy({ id: destino.carpetaId, departamentoId: destino.departamentoId, eliminadoEn: IsNull() })
+      : null;
+
+    // por su CONTENIDO: una impresora solo manda PDF o imágenes (nada de Excel ni otros)
+    const tipo = detectarTipoDocumento(contenido);
+    if (!tipo || tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS) return { estado: 'NO_PERMITIDO' };
+
+    const sha256 = createHash('sha256').update(contenido).digest('hex');
+    if (await this.documentos.existsBy({ sha256, departamentoId: destino.departamentoId, eliminadoEn: IsNull() })) {
+      return { estado: 'REPETIDO' };
+    }
+
+    const otro = await this.tipoPorCodigo('OTR');
+    const id = randomUUID();
+    const hoy = new Date();
+    const clave = `DOC/${destino.departamentoId}/${hoy.getFullYear()}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${id}.${tipo.ext}`;
+    await this.dataSource.transaction(async (tx) => {
+      await tx.insert(Documento, {
+        id,
+        tipoDocumentoId: otro.id,
+        departamentoId: destino.departamentoId,
+        // si la carpeta configurada ya no existe, a la raíz (mejor que perder el escaneo)
+        carpetaId: carpeta?.id ?? null,
+        objectKey: clave,
+        nombreOriginal: nombreArchivo.slice(0, 255),
+        mimeType: tipo.mime,
+        tamanoBytes: contenido.length,
+        sha256,
+        subidoPor: `escaner:${destino.origen}`,
+        datos: {},
+        estadoLectura: 'PENDIENTE', // la cola lo lee y sugiere el tipo ("Por clasificar")
+        estadoAprobacion: 'PENDIENTE', // siempre lo revisa una persona
+      });
+      await this.storage.subir(clave, contenido, tipo.mime);
+    });
+    return { estado: 'SUBIDO', documento: await this.vista(id) };
+  }
+
+  // ---------- Carga masiva ----------
+
+  /**
+   * Sube varios archivos al MISMO departamento, carpeta y submódulo.
+   * Cada archivo pasa por las mismas reglas que la subida normal (contenido real, duplicados, permisos).
+   * Un archivo con problema (repetido, formato no permitido) no detiene a los demás: se informa en el resultado.
+   */
+  async subirLote(
+    archivos: Express.Multer.File[],
+    dto: SubirLoteDto,
+    usuario: UsuarioSesion,
+  ): Promise<ResultadoArchivo[]> {
+    // 1. Lo que vale para TODO el lote se revisa una sola vez: si falla, no se sube nada
+    await this.acceso.exigir(usuario, dto.departamentoId, 'subir');
+    const tipoDoc = await this.tipoPorCodigo(dto.tipo ?? 'OTR');
+    if (tipoDoc.codigo === 'FAC') {
+      throw new BadRequestException('Las Facturas Cliente se suben una por una: cada una necesita sus datos');
+    }
+    await this.acceso.exigirTipo(usuario, dto.departamentoId, tipoDoc.id);
+    if (dto.carpetaId) await this.carpetaActivaDe(dto.carpetaId, dto.departamentoId);
+
+    // 2. Uno por uno (no en paralelo): no satura la base de datos ni el almacenamiento
+    const resultados: ResultadoArchivo[] = [];
+    for (const archivo of archivos) {
+      const nombre = nombreArchivo(archivo.originalname).slice(0, 255);
+      try {
+        const documento = await this.subir(
+          archivo,
+          { departamentoId: dto.departamentoId, carpetaId: dto.carpetaId, tipo: tipoDoc.codigo },
+          usuario,
+          { exigirObligatorios: false },
+        );
+        resultados.push({ nombre, estado: 'SUBIDO', documento });
+      } catch (e) {
+        if (e instanceof ConflictException) {
+          resultados.push({ nombre, estado: 'REPETIDO', mensaje: 'Ya estaba en el departamento' });
+        } else if (e instanceof HttpException && e.getStatus() < 500) {
+          resultados.push({ nombre, estado: 'ERROR', mensaje: e.message });
+        } else {
+          throw e; // falla del servidor (base de datos, almacenamiento): se detiene y se avisa
+        }
+      }
+    }
+    return resultados;
   }
 
   // ---------- Listar y buscar ----------
@@ -265,6 +389,8 @@ export class DocumentosService {
               // facturas cliente
               .orWhere('lower(d.codigoCliente) LIKE :parte', { parte })
               .orWhere('lower(d.ordenCompra) LIKE :parte', { parte })
+              // campos propios del submódulo (contrato, expediente…)
+              .orWhere('EXISTS (SELECT 1 FROM jsonb_each_text(d.datos) e WHERE lower(e.value) LIKE :parte)', { parte })
               .orWhere('lower(d.vendedor) LIKE :parte', { parte })
               .orWhere('lower(d.tipoVenta) LIKE :parte', { parte })
               // donde esta y que es
@@ -366,12 +492,21 @@ export class DocumentosService {
       await this.acceso.exigirTipo(usuario, documento.departamentoId, tipoFinal);
       cambios.tipoDocumentoId = tipoFinal;
     }
-    if (Object.keys(cambios).length === 0) {
+    if (Object.keys(cambios).length === 0 && dto.datos === undefined) {
       throw new BadRequestException('Envie al menos un campo para actualizar');
     }
 
     // si queda como factura cliente, revisa como quedaria (lo que ya tenia + los cambios)
     const tipo = await this.tipos.findOneBy({ id: tipoFinal });
+
+    // campos propios: lo que ya tenía (solo los que existen en el submódulo final) + lo que cambia.
+    // Un campo enviado vacío se borra.
+    if (dto.datos !== undefined || dto.tipo !== undefined) {
+      const definicion = tipo?.campos ?? [];
+      const claves = new Set(definicion.map((c) => c.clave));
+      const actuales = Object.fromEntries(Object.entries(documento.datos ?? {}).filter(([k]) => claves.has(k)));
+      cambios.datos = validarDatos(definicion, { ...actuales, ...(dto.datos ?? {}) }, { exigirObligatorios: false });
+    }
     if (tipo?.codigo === 'FAC') exigirDatosFacturaCliente({ ...documento, ...cambios });
 
     // 3. Guardar y gastar el permiso, todo o nada
@@ -415,6 +550,75 @@ export class DocumentosService {
       de: origen?.nombre ?? '(raíz)',
       a: destino?.nombre ?? '(raíz)',
     };
+  }
+
+  // ---------- Por clasificar ----------
+
+  /**
+   * Documentos subidos como "Otro" a los que la lectura les reconoció otro tipo.
+   * Solo de mis departamentos (sin Datos históricos, que no se edita) y con la sugerencia.
+   */
+  async porClasificar(filtros: PorClasificarDto, usuario: UsuarioSesion) {
+    const { departamentoId, pagina, porPagina } = filtros;
+    const consulta = this.consultaBase()
+      .innerJoin(TipoDocumento, 'ts', 'ts.id = d.tipoSugeridoId')
+      .addSelect('ts.codigo', 'tipoSugeridoCodigo')
+      .addSelect('ts.nombre', 'tipoSugerido')
+      .addSelect('d.motivoSugerencia', 'motivoSugerencia')
+      .andWhere("t.codigo = 'OTR'")
+      .andWhere('ts.activo')
+      .andWhere('NOT dep.es_historico');
+    this.acceso.filtrarPorTipo(consulta, usuario);
+    this.acceso.filtrarPorAprobacion(consulta, usuario);
+    if (departamentoId) {
+      await this.acceso.exigir(usuario, departamentoId, 'ver');
+      consulta.andWhere('d.departamentoId = :departamentoId', { departamentoId });
+    } else {
+      const visibles = await this.acceso.departamentosVisibles(usuario);
+      if (visibles !== null) {
+        if (visibles.length === 0) return { datos: [], total: 0, pagina, porPagina, totalPaginas: 0 };
+        consulta.andWhere('d.departamentoId IN (:...visibles)', { visibles });
+      }
+    }
+    return this.paginar(consulta, pagina, porPagina);
+  }
+
+  /**
+   * Aceptar la sugerencia (o elegir otro tipo) de un documento que está como "Otro".
+   * tipo = null: se descarta la sugerencia y queda como "Otro".
+   * Requiere permiso de subir y acceso al tipo nuevo. Al cambiar de tipo se vuelve a leer,
+   * para llenar los campos propios del tipo nuevo (sin pisar lo que ya tenga).
+   */
+  async clasificar(id: string, codigo: string | null, usuario: UsuarioSesion) {
+    const documento = await this.conAcceso(id, usuario, 'subir');
+    await this.acceso.exigirNoHistorico(documento.departamentoId); // Datos históricos: no se edita
+    const actual = await this.tipos.findOneBy({ id: documento.tipoDocumentoId });
+    if (actual?.codigo !== 'OTR') throw new ConflictException('Este documento ya tiene su tipo');
+
+    if (codigo === null) {
+      await this.documentos.update({ id }, { tipoSugeridoId: null, motivoSugerencia: null });
+      return { documento: await this.vista(id), de: actual.nombre, a: null };
+    }
+
+    const nuevo = await this.tipoPorCodigo(codigo);
+    if (nuevo.codigo === 'OTR') throw new BadRequestException('Elija un tipo distinto de "Otro"');
+    await this.acceso.exigirTipo(usuario, documento.departamentoId, nuevo.id);
+    // Facturas Cliente necesitan sus datos: se clasifican desde "Editar datos"
+    if (nuevo.codigo === 'FAC') exigirDatosFacturaCliente({ ...documento });
+
+    await this.documentos.update(
+      { id },
+      {
+        tipoDocumentoId: nuevo.id,
+        tipoSugeridoId: null,
+        motivoSugerencia: null,
+        // se vuelve a leer con los campos del tipo nuevo (los Excel no se leen)
+        ...(documento.estadoLectura === 'NO_APLICA'
+          ? {}
+          : { estadoLectura: 'PENDIENTE' as const, intentosLectura: 0, lecturaIniciadaEn: null }),
+      },
+    );
+    return { documento: await this.vista(id), de: actual.nombre, a: nuevo.nombre };
   }
 
   // ---------- Resumen (página de Inicio) ----------
@@ -617,6 +821,7 @@ export class DocumentosService {
       .addSelect('d.vendedor', 'vendedor')
       .addSelect('d.tipoVenta', 'tipoVenta')
       .addSelect('d.ordenCompra', 'ordenCompra')
+      .addSelect('d.datos', 'datos')
       .addSelect('d.estadoLectura', 'estadoLectura')
       .addSelect('d.departamentoId', 'departamentoId')
       .addSelect('dep.nombre', 'departamento')

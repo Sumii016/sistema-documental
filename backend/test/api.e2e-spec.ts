@@ -64,6 +64,21 @@ class Cliente {
     return { status: respuesta.status, cuerpo: texto ? JSON.parse(texto) : null };
   }
 
+  /** Carga masiva: varios archivos en el campo "archivos" (como el navegador) */
+  async subirVarios(ruta: string, campos: Record<string, string>, archivos: { contenido: Buffer; nombre: string }[]) {
+    const formulario = new FormData();
+    for (const [clave, valor] of Object.entries(campos)) formulario.append(clave, valor);
+    for (const a of archivos) formulario.append('archivos', new Blob([new Uint8Array(a.contenido)]), a.nombre);
+
+    const respuesta = await fetch(URL_BASE + ruta, {
+      method: 'POST',
+      headers: this.cookie ? { Cookie: this.cookie } : {},
+      body: formulario,
+    });
+    const texto = await respuesta.text();
+    return { status: respuesta.status, cuerpo: texto ? JSON.parse(texto) : null };
+  }
+
   login(correo: string, contrasena: string) {
     return this.pedir('POST', '/auth/login', { correo, contrasena });
   }
@@ -827,7 +842,7 @@ describe('API de punta a punta', () => {
   });
 
   describe('rol ADMIN', () => {
-       it('Datos históricos: solo ADMIN; se sube y se crean carpetas, nada más', async () => {
+    it('Datos históricos: solo ADMIN; se sube y se crean carpetas, nada más', async () => {
       const mios = await admin.pedir('GET', '/departamentos/mios');
       const h = mios.cuerpo.find((d: { esHistorico: boolean }) => d.esHistorico);
       expect(h).toBeDefined();
@@ -847,6 +862,140 @@ describe('API de punta a punta', () => {
       expect((await admin.pedir('DELETE', `/carpetas/${c.cuerpo.id}`)).status).toBe(403);
     });
     
+    it('carga masiva: sube varios, salta repetidos, avisa los que no sirven y no acepta Facturas Cliente', async () => {
+      const d = await admin.pedir('POST', '/departamentos', { nombre: `E2E Masiva ${sufijo}` });
+      expect(d.status).toBe(201);
+      const uno = Buffer.from(`%PDF-1.4\n% masiva 1 ${sufijo}\n%%EOF\n`);
+      const dos = Buffer.from(`%PDF-1.4\n% masiva 2 ${sufijo}\n%%EOF\n`);
+
+      const r = await admin.subirVarios('/documentos/lote', { departamentoId: d.cuerpo.id }, [
+        { contenido: uno, nombre: 'masiva 1.pdf' },
+        { contenido: uno, nombre: 'masiva 1 otra vez.pdf' }, // el mismo archivo
+        { contenido: Buffer.from('esto no es un PDF'), nombre: 'falso.pdf' },
+        { contenido: dos, nombre: 'masiva 2.pdf' },
+      ]);
+      expect({ status: r.status, cuerpo: r.cuerpo }).toMatchObject({ status: 201 });
+      expect((r.cuerpo as { estado: string }[]).map((x) => x.estado)).toEqual(['SUBIDO', 'REPETIDO', 'ERROR', 'SUBIDO']);
+      expect(r.cuerpo[0].documentoId).toBeTruthy();
+      expect(JSON.stringify(r.cuerpo)).not.toContain('objectKey'); // datos internos nunca salen
+
+      // Facturas Cliente necesitan sus datos: no van en carga masiva
+      const fac = await admin.subirVarios('/documentos/lote', { departamentoId: d.cuerpo.id, tipo: 'FAC' }, [
+        { contenido: Buffer.from(`%PDF-1.4\n% masiva 3 ${sufijo}\n%%EOF\n`), nombre: 'factura.pdf' },
+      ]);
+      expect(fac.status).toBe(400);
+    });
+
+    it('campos por submódulo: el ADMIN los define, se validan al subir, se buscan y se editan', async () => {
+      // submódulo nuevo (código solo con letras)
+      const codigo = 'CT' + String(sufijo).slice(-6).replace(/\d/g, (d) => 'ABCDEFGHIJ'[Number(d)]!);
+      const t = await admin.pedir('POST', '/tipos-documento', { codigo, nombre: `Contratos E2E ${sufijo}` });
+      expect({ status: t.status, cuerpo: t.cuerpo }).toMatchObject({ status: 201 });
+      const ruta = `/tipos-documento/${t.cuerpo.id}/configuracion`;
+
+      const conf = await admin.pedir('PUT', ruta, {
+        campos: [
+          { clave: 'numero_contrato', etiqueta: 'No. de contrato', tipo: 'texto', obligatorio: true, comoAparece: ['Contrato No.'] },
+          { clave: 'fecha_firma', etiqueta: 'Fecha de firma', tipo: 'fecha', obligatorio: false, comoAparece: [] },
+        ],
+        pistas: ['contrato de', 'las partes'],
+      });
+      expect({ status: conf.status, cuerpo: conf.cuerpo }).toMatchObject({ status: 200 });
+      expect(conf.cuerpo.campos[1].comoAparece).toEqual(['Fecha de firma']); // sin "cómo aparece": su nombre
+      // solo el ADMIN configura
+      expect((await usuarioA.pedir('PUT', ruta, { campos: [], pistas: [] })).status).toBe(403);
+
+      const d = await admin.pedir('POST', '/departamentos', { nombre: `E2E Campos ${sufijo}` });
+      const base = { departamentoId: d.cuerpo.id, tipo: codigo };
+      const pdfC = Buffer.from(`%PDF-1.4\n% contrato ${sufijo}\n%%EOF\n`);
+      const subir = (datos?: object) =>
+        admin.subir('/documentos', datos ? { ...base, datos: JSON.stringify(datos) } : base, pdfC, 'contrato.pdf');
+
+      expect((await subir()).status).toBe(400); // falta el obligatorio
+      expect((await subir({ numero_contrato: 'C-1', inventado: 'x' })).status).toBe(400); // campo que no existe
+      expect((await subir({ numero_contrato: 'C-1', fecha_firma: '31/02/2026' })).status).toBe(400); // fecha imposible
+
+      const numero = `C-${sufijo}`;
+      const ok = await subir({ numero_contrato: numero, fecha_firma: '15/03/2026' });
+      expect({ status: ok.status, cuerpo: ok.cuerpo }).toMatchObject({ status: 201 });
+      expect(ok.cuerpo.datos).toEqual({ numero_contrato: numero, fecha_firma: '2026-03-15' });
+
+      // el buscador también busca en los campos propios
+      const b = await admin.pedir('GET', `/documentos/buscar?q=${encodeURIComponent(numero)}`);
+      expect((b.cuerpo.datos as { id: string }[]).some((x) => x.id === ok.cuerpo.id)).toBe(true);
+
+      // editar un campo: el otro se conserva
+      const e = await admin.pedir('PATCH', `/documentos/${ok.cuerpo.id}`, {
+        datos: { fecha_firma: '2026-04-01' },
+        justificacion: 'Corrección de la fecha de firma',
+      });
+      expect({ status: e.status, cuerpo: e.cuerpo }).toMatchObject({ status: 200 });
+      expect(e.cuerpo.datos).toEqual({ numero_contrato: numero, fecha_firma: '2026-04-01' });
+
+      // se desactiva para no llenar el menú con submódulos de prueba
+      await admin.pedir('PATCH', `/tipos-documento/${t.cuerpo.id}`, { activo: false });
+    });
+
+    it('lectura: el ADMIN cambia las etiquetas generales; un usuario no puede', async () => {
+      const antes = await admin.pedir('GET', '/lectura/etiquetas');
+      expect({ status: antes.status, cuerpo: antes.cuerpo }).toMatchObject({ status: 200 });
+      expect((await usuarioA.pedir('GET', '/lectura/etiquetas')).status).toBe(403);
+      expect((await usuarioA.pedir('PUT', '/lectura/etiquetas', antes.cuerpo)).status).toBe(403);
+
+      const nuevas = { ...antes.cuerpo, nombre: [...antes.cuerpo.nombre, ` Prueba E2E ${sufijo} `] };
+      const r = await admin.pedir('PUT', '/lectura/etiquetas', nuevas);
+      expect({ status: r.status, cuerpo: r.cuerpo }).toMatchObject({ status: 200 });
+      expect(r.cuerpo.nombre).toContain(`Prueba E2E ${sufijo}`); // sin espacios de más
+
+      // datos inválidos: 400
+      expect((await admin.pedir('PUT', '/lectura/etiquetas', { ...nuevas, fecha: ['x'] })).status).toBe(400);
+
+      // se deja como estaba
+      await admin.pedir('PUT', '/lectura/etiquetas', antes.cuerpo);
+    });
+
+    it('por clasificar: un documento "Otro" se clasifica una sola vez (o se descarta la sugerencia)', async () => {
+      const d = await admin.pedir('POST', '/departamentos', { nombre: `E2E Clasificar ${sufijo}` });
+      const pdfO = Buffer.from(`%PDF-1.4\n% otro ${sufijo}\n%%EOF\n`);
+      const subido = await admin.subir('/documentos', { departamentoId: d.cuerpo.id }, pdfO, 'otro.pdf');
+      expect({ status: subido.status, cuerpo: subido.cuerpo }).toMatchObject({ status: 201 });
+      const ruta = `/documentos/${subido.cuerpo.id}/clasificacion`;
+
+      expect((await admin.pedir('GET', '/documentos/por-clasificar')).status).toBe(200);
+      expect((await admin.pedir('PATCH', ruta, {})).status).toBe(400); // hay que decir qué hacer
+      expect((await admin.pedir('PATCH', ruta, { tipo: 'OTR' })).status).toBe(400);
+      expect((await admin.pedir('PATCH', ruta, { tipo: null })).status).toBe(200); // descartar: sigue "Otro"
+
+      const r = await admin.pedir('PATCH', ruta, { tipo: 'FPR' });
+      expect({ status: r.status, cuerpo: r.cuerpo }).toMatchObject({ status: 200 });
+      expect(r.cuerpo.tipoCodigo).toBe('FPR');
+      expect((await admin.pedir('PATCH', ruta, { tipo: 'FPR' })).status).toBe(409); // ya tiene su tipo
+      // un usuario que no es del departamento no lo ve
+      expect((await usuarioA.pedir('PATCH', ruta, { tipo: 'FPR' })).status).toBe(404);
+    });
+
+    it('escáneres: el ADMIN dice qué impresora manda a qué departamento; un usuario no puede', async () => {
+      const d = await admin.pedir('POST', '/departamentos', { nombre: `E2E Escaner ${sufijo}` });
+      const sub = `xerox-e2e-${sufijo}`.toLowerCase().slice(0, 60);
+
+      expect((await usuarioA.pedir('GET', '/escaneos/fuentes')).status).toBe(403);
+      // la subcarpeta no puede salirse de la carpeta de escaneos
+      const mala = await admin.pedir('POST', '/escaneos/fuentes', { nombre: 'Mala', subcarpeta: '../windows', departamentoId: d.cuerpo.id });
+      expect(mala.status).toBe(400);
+
+      const f = await admin.pedir('POST', '/escaneos/fuentes', { nombre: `Xerox E2E ${sufijo}`, subcarpeta: sub, departamentoId: d.cuerpo.id });
+      expect({ status: f.status, cuerpo: f.cuerpo }).toMatchObject({ status: 201 });
+      // misma subcarpeta dos veces: 409
+      expect((await admin.pedir('POST', '/escaneos/fuentes', { nombre: 'Otra', subcarpeta: sub, departamentoId: d.cuerpo.id })).status).toBe(409);
+
+      const lista = await admin.pedir('GET', '/escaneos/fuentes');
+      expect((lista.cuerpo as { subcarpeta: string }[]).some((x) => x.subcarpeta === sub)).toBe(true);
+
+      // se desactiva (no se borra)
+      const off = await admin.pedir('PATCH', `/escaneos/fuentes/${f.cuerpo.id}`, { activo: false });
+      expect({ status: off.status, activo: off.cuerpo?.activo }).toEqual({ status: 200, activo: false });
+    });
+
     it('no puede quitarse su propio rol de administrador (400)', async () => {
       const yo = await admin.pedir('GET', '/auth/yo');
       const r = await admin.pedir('PATCH', `/usuarios/${yo.cuerpo.id}`, {

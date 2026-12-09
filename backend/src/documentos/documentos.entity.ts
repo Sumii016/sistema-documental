@@ -78,6 +78,17 @@ export class Documento {
   @Column({ name: 'orden_compra', type: 'varchar', length: 50, nullable: true })
   ordenCompra!: string | null;
 
+  /** valores de los campos propios del submódulo: { "numero_contrato": "C-2026-045" } */
+  @Column({ type: 'jsonb', default: () => "'{}'::jsonb" })
+  datos!: Record<string, string>;
+
+  /** "Por clasificar": el tipo que el sistema reconoció al leerlo (solo en los subidos como "Otro") */
+  @Column({ name: 'tipo_sugerido_id', type: 'integer', nullable: true })
+  tipoSugeridoId!: number | null;
+
+  @Column({ name: 'motivo_sugerencia', type: 'varchar', length: 300, nullable: true })
+  motivoSugerencia!: string | null;
+
   @Column({ name: 'estado_lectura', type: 'varchar', length: 20, default: 'PENDIENTE' })
   estadoLectura!: EstadoLectura;
 

@@ -9,6 +9,7 @@ import { QueryFailedError, Repository } from 'typeorm';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { AccesoService, TIPO_PARA_TODOS } from '../departamentos/acceso.service';
 import { ActualizarTipoDocumentoDto } from './dto/actualizar-tipo-documento.dto';
+import { ConfigurarTipoDto } from './dto/configurar-tipo.dto';
 import { CrearTipoDocumentoDto } from './dto/crear-tipo-documento.dto';
 import { ActualizarModuloDto, CrearModuloDto } from './dto/modulo.dto';
 import { Modulo } from './modulo.entity';
@@ -62,6 +63,31 @@ export class TiposDocumentoService {
     if (dto.nombre !== undefined) tipo.nombre = dto.nombre;
     if (dto.activo !== undefined) tipo.activo = dto.activo;
     if (dto.moduloId !== undefined) tipo.moduloId = dto.moduloId; // null = suelto
+    await this.tipos.save(tipo);
+    return this.obtener(id);
+  }
+
+  /**
+   * Solo ADMIN: los campos propios del submódulo y sus pistas para reconocerlo.
+   * Reemplaza la configuración completa. Los documentos ya guardados NO se tocan:
+   * si se quita un campo, sus valores siguen guardados (y se vuelven a ver si se agrega otra vez).
+   */
+  async configurar(id: number, dto: ConfigurarTipoDto): Promise<TipoDocumento> {
+    const tipo = await this.obtener(id);
+    const claves = dto.campos.map((c) => c.clave);
+    if (new Set(claves).size !== claves.length) throw new BadRequestException('Hay dos campos con la misma clave');
+    const etiquetas = dto.campos.map((c) => c.etiqueta.toLowerCase());
+    if (new Set(etiquetas).size !== etiquetas.length) throw new BadRequestException('Hay dos campos con el mismo nombre');
+
+    tipo.campos = dto.campos.map((c) => ({
+      clave: c.clave,
+      etiqueta: c.etiqueta,
+      tipo: c.tipo,
+      obligatorio: c.obligatorio,
+      // si no dicen cómo aparece en el papel, se busca por su nombre
+      comoAparece: c.comoAparece.length > 0 ? [...new Set(c.comoAparece)] : [c.etiqueta],
+    }));
+    tipo.pistas = [...new Set(dto.pistas)];
     await this.tipos.save(tipo);
     return this.obtener(id);
   }

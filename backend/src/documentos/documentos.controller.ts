@@ -14,9 +14,10 @@ import {
   StreamableFile,
   UnprocessableEntityException,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiBadRequestResponse,
   ApiBody,
@@ -45,15 +46,21 @@ import { DocumentosService } from './documentos.service';
 import {
   ActualizarDocumentoDto,
   BuscarDocumentosDto,
+  ClasificarDto,
+  PorClasificarDto,
   ListarDocumentosDto,
   PapeleraDocumentosDto,
   SubirDocumentoConArchivoDto,
   SubirDocumentoDto,
+  SubirLoteConArchivosDto,
+  SubirLoteDto,
   MoverDocumentoDto,
 } from './dto/documento.dto';
 import { detectarTipoDocumento, disposicion, MIME_XLS, MIME_XLSX } from './tipos-archivo';
 
 const MAX_BYTES = 20 * 1024 * 1024; // 20 MB, igual que el CHECK de la BD
+/** Carga masiva: archivos por petición. 10 x 20 MB = 200 MB en memoria como máximo */
+const MAX_POR_LOTE = 10;
 
 @ApiTags('Documentos')
 @ApiNotFoundResponse({ description: 'No existe o es de otro departamento' })
@@ -96,7 +103,7 @@ export class DocumentosController {
     const tipo = detectarTipoDocumento(archivo.buffer);
     if (!tipo) throw new BadRequestException('Solo se aceptan PDF, PNG, JPEG o Excel sin macros');
     if (tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS) {
-      return { campos: {}, advertencias: ['Los Excel no se leen automáticamente. Llene los datos a mano.'] };
+      return { campos: {}, datos: {}, advertencias: ['Los Excel no se leen automáticamente. Llene los datos a mano.'] };
     }
     try {
       // solo un codigo valido (2 a 10 letras) llega al lector, cualquier otra cosa se ignora
@@ -111,7 +118,7 @@ export class DocumentosController {
   @Post()
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @UseInterceptors(
-    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES, files: 1, fields: 14 } }),
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES, files: 1, fields: 15 } }), // +1: datos
   )
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: SubirDocumentoConArchivoDto })
@@ -142,6 +149,59 @@ export class DocumentosController {
       },
     });
     return documento;
+  }
+
+  @Post('lote')
+  // 10 lotes por minuto = hasta 100 archivos por minuto por persona
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseInterceptors(
+    FilesInterceptor('archivos', MAX_POR_LOTE, {
+      limits: { fileSize: MAX_BYTES, files: MAX_POR_LOTE, fields: 3 },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ type: SubirLoteConArchivosDto })
+  @ApiOperation({
+    summary: 'Carga masiva: varios archivos al mismo departamento, carpeta y submódulo',
+    description:
+      'Hasta 10 archivos por petición (20 MB cada uno). Cada archivo pasa por las mismas reglas que la subida normal. ' +
+      'Responde cómo le fue a cada uno: SUBIDO, REPETIDO o ERROR. Facturas Cliente no: se suben una por una.',
+  })
+  @ApiCreatedResponse({ description: 'Resultado por archivo' })
+  @ApiBadRequestResponse({ description: 'Sin archivos, más de 10, o submódulo no permitido' })
+  @ApiForbiddenResponse({ description: 'Su jefe no le permite subir' })
+  @ApiPayloadTooLargeResponse({ description: 'Algún archivo pasa de 20 MB' })
+  async subirLote(
+    @UploadedFiles() archivos: Express.Multer.File[] | undefined,
+    @Body() dto: SubirLoteDto,
+    @UsuarioActual() usuario: UsuarioSesion,
+    @Contexto() ctx: ContextoPeticion,
+  ) {
+    if (!archivos || archivos.length === 0) throw new BadRequestException('Faltan los archivos');
+    const resultados = await this.servicio.subirLote(archivos, dto, usuario);
+
+    // cada documento subido queda en la auditoría, igual que si se subiera uno por uno
+    for (const r of resultados) {
+      if (!r.documento) continue;
+      await this.auditoria.registrar(ctx, {
+        accion: 'DOCUMENTO_SUBIDO',
+        entidad: 'documento',
+        entidadId: r.documento.id,
+        detalle: {
+          nombre: r.documento.nombreOriginal,
+          departamento: r.documento.departamento,
+          aprobacion: r.documento.estadoAprobacion,
+          cargaMasiva: true,
+        },
+      });
+    }
+    // al navegador solo lo necesario: nombre, cómo le fue y el id para abrirlo
+    return resultados.map((r) => ({
+      nombre: r.nombre,
+      estado: r.estado,
+      mensaje: r.mensaje ?? null,
+      documentoId: r.documento?.id ?? null,
+    }));
   }
 
   // las rutas fijas (buscar, papelera) van ANTES de las que llevan :id
@@ -184,6 +244,18 @@ export class DocumentosController {
   @ApiForbiddenResponse({ description: 'Solo administradores' })
   papelera(@Query() q: PapeleraDocumentosDto) {
     return this.servicio.papelera(q.departamentoId);
+  }
+
+  @Get('por-clasificar')
+  @ApiOperation({
+    summary: 'Bandeja "Por clasificar"',
+    description:
+      'Documentos subidos como "Otro" a los que la lectura les reconoció otro tipo (contrato, expediente…). ' +
+      'Solo de mis departamentos; no incluye Datos históricos.',
+  })
+  @ApiOkResponse({ description: 'Página de documentos, cada uno con tipoSugerido y motivoSugerencia' })
+  porClasificar(@Query() filtros: PorClasificarDto, @UsuarioActual() usuario: UsuarioSesion) {
+    return this.servicio.porClasificar(filtros, usuario);
   }
 
   @Get(':id')
@@ -287,6 +359,32 @@ export class DocumentosController {
       entidad: 'documento',
       entidadId: id,
       detalle: { nombre: r.documento.nombreOriginal, de: r.de, a: r.a },
+    });
+    return r.documento;
+  }
+
+  @Patch(':id/clasificacion')
+  @ApiOperation({
+    summary: 'Aceptar o descartar el tipo sugerido',
+    description:
+      'Solo documentos que están como "Otro". tipo = código del tipo (el sugerido u otro); null = descartar. ' +
+      'Requiere permiso de subir y acceso a ese tipo. Al cambiar, se vuelve a leer con sus campos propios.',
+  })
+  @ApiOkResponse({ description: 'El documento' })
+  @ApiConflictResponse({ description: 'Ya tiene su tipo' })
+  @ApiForbiddenResponse({ description: 'Sin permiso de subir o sin acceso a ese tipo' })
+  async clasificar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ClasificarDto,
+    @UsuarioActual() usuario: UsuarioSesion,
+    @Contexto() ctx: ContextoPeticion,
+  ) {
+    const r = await this.servicio.clasificar(id, dto.tipo, usuario);
+    await this.auditoria.registrar(ctx, {
+      accion: 'DOCUMENTO_CLASIFICADO',
+      entidad: 'documento',
+      entidadId: id,
+      detalle: { nombre: r.documento.nombreOriginal, de: r.de, a: r.a ?? '(sugerencia descartada)' },
     });
     return r.documento;
   }

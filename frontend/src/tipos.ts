@@ -57,6 +57,7 @@ export interface Documento {
   vendedor: string | null;
   tipoVenta: string | null;
   ordenCompra: string | null;
+  datos: Record<string, string>; // campos propios del submódulo: { numero_contrato: "C-045" }
   estadoAprobacion: EstadoAprobacion;
   motivoRechazo: string | null; // solo si el jefe lo rechazó
   revisadoEn: string | null;
@@ -137,11 +138,23 @@ export interface DatosLeidos {
   fechaDocumento?: string;
 }
 
+// Campos propios de un submódulo (los define el ADMIN en Admin -> Módulos)
+export type TipoCampo = 'texto' | 'numero' | 'fecha' | 'rtn';
+export interface CampoDefinido {
+  clave: string; // interna: "numero_contrato" (no cambia)
+  etiqueta: string; // la que se ve: "No. de contrato"
+  tipo: TipoCampo;
+  obligatorio: boolean;
+  comoAparece: string[]; // cómo viene escrito en el papel
+}
+
 export interface TipoDocumento {
   id: number;
   codigo: string;
   nombre: string;
   activo: boolean;
+  campos?: CampoDefinido[]; // siempre llega del backend; opcional para objetos armados a mano
+  pistas?: string[]; // palabras clave para reconocerlo al leerlo
 }
 
 //respuesta paginada del backend (sirve para cualquier modulo)
@@ -187,7 +200,10 @@ export type Accion =
   | 'DOCUMENTO_REENVIADO'
   | 'EDICION_SOLICITADA'
   | 'EDICION_APROBADA'
-  | 'EDICION_RECHAZADA';
+  | 'EDICION_RECHAZADA'
+  | 'AJUSTES_LECTURA_CAMBIADOS'
+  | 'DOCUMENTO_CLASIFICADO'
+  | 'ESCANER_CONFIGURADO';
 
 // un registro de GET /auditoria
 export interface RegistroAuditoria {

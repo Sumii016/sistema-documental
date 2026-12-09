@@ -10,7 +10,8 @@ export interface Sugerencia {
 export const FACTURA_CLIENTE = 'FAC';
 export const FACTURA_PROVEEDOR = 'FPR';
 
-const NUMERO_SAR = /\b\d{3}-\d{3}-\d{2}-\d{8}\b/;
+// numero de factura del SAR: 000-001-01-00012345, o con las 3 primeras partes juntas: 00000101-00012345
+const NUMERO_SAR = /\b\d{3}-?\d{3}-?\d{2}-\d{8}\b/;
 const CODIGO_CLIENTE = /C[óo]digo\s+de\s+cliente/i;
 const VENDIDO_POR = /Vendido\s+por/i;
 

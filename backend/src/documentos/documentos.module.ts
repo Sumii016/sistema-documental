@@ -23,5 +23,6 @@ import { SolicitudEdicion } from './solicitud-edicion.entity';
   ],
   controllers: [DocumentosController, AprobacionesController],
   providers: [DocumentosService, AprobacionesService],
+  exports: [DocumentosService], // el importador de escaneos lo usa
 })
 export class DocumentosModule {}

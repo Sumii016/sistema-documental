@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, FolderTree, MoreVertical, Pencil, Plus, Power } from 'lucide-react';
+import { ArrowDown, ArrowUp, FolderTree, ListChecks, MoreVertical, Pencil, Plus, Power } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import ConfigurarCampos from '@/componentes/ConfigurarCampos';
 import { api, ErrorApi } from '@/api';
 import {
   avisarCambioModulos, iconoDeModulo, pedirArbol, type Arbol, type ModuloArbol, type Submodulo,
@@ -49,11 +50,22 @@ function Estado({ activo }: { activo: boolean }) {
 }
 
 /** Una fila de submódulo */
-function FilaTipo({ t, alEditar, alActivar }: { t: Tipo; alEditar: () => void; alActivar: () => void }) {
+function FilaTipo({ t, alEditar, alActivar, alConfigurar }: {
+  t: Tipo;
+  alEditar: () => void;
+  alActivar: () => void;
+  alConfigurar: () => void;
+}) {
+  const campos = t.campos?.length ?? 0;
   return (
     <li className={cn('flex items-center gap-3 py-2.5', !t.activo && 'opacity-60')}>
       <code className="w-14 shrink-0 rounded bg-muted px-1.5 py-0.5 text-center text-xs font-semibold">{t.codigo}</code>
       <span className="min-w-0 flex-1 truncate">{t.nombre}</span>
+      {campos > 0 && (
+        <button type="button" onClick={alConfigurar} className="text-xs text-muted-foreground hover:text-foreground hover:underline">
+          {campos} campo{campos === 1 ? '' : 's'}
+        </button>
+      )}
       <Estado activo={t.activo} />
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
@@ -65,6 +77,10 @@ function FilaTipo({ t, alEditar, alActivar }: { t: Tipo; alEditar: () => void; a
           <DropdownMenuItem onSelect={alEditar}>
             <Pencil aria-hidden="true" />
             Renombrar o cambiar de módulo
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={alConfigurar}>
+            <ListChecks aria-hidden="true" />
+            Campos y reconocimiento
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={alActivar}>
             <Power aria-hidden="true" />
@@ -82,6 +98,7 @@ export default function AdminModulos() {
   const [version, setVersion] = useState(0);
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [trabajando, setTrabajando] = useState(false);
+  const [configurando, setConfigurando] = useState<Tipo | null>(null); // diálogo de campos
 
   // Campos de los diálogos
   const [nombre, setNombre] = useState('');
@@ -302,6 +319,7 @@ export default function AdminModulos() {
                           t={t}
                           alEditar={() => abrir({ que: 'tipo', tipo: t })}
                           alActivar={() => void activarTipo(t)}
+                          alConfigurar={() => setConfigurando(t)}
                         />
                       ))}
                     </ul>
@@ -321,7 +339,7 @@ export default function AdminModulos() {
               <CardContent>
                 <ul className="flex flex-col divide-y">
                   {(arbol.sueltos as Tipo[]).map((t) => (
-                    <FilaTipo key={t.id} t={t} alEditar={() => abrir({ que: 'tipo', tipo: t })} alActivar={() => void activarTipo(t)} />
+                    <FilaTipo key={t.id} t={t} alEditar={() => abrir({ que: 'tipo', tipo: t })} alActivar={() => void activarTipo(t)} alConfigurar={() => setConfigurando(t)} />
                   ))}
                 </ul>
               </CardContent>
@@ -329,6 +347,18 @@ export default function AdminModulos() {
           )}
         </div>
       )}
+
+      {/* ---- Diálogo: campos y palabras clave del submódulo ---- */}
+      <ConfigurarCampos
+        key={configurando?.id ?? 'cerrado'} // al abrir otro submódulo, el formulario empieza de cero
+        tipo={configurando}
+        alCerrar={() => setConfigurando(null)}
+        alGuardar={() => {
+          setConfigurando(null);
+          setVersion((v) => v + 1);
+          avisarCambioModulos();
+        }}
+      />
 
       {/* ---- Diálogo: crear / editar ---- */}
       <Dialog open={dialogo !== null} onOpenChange={(a) => !a && !trabajando && setDialogo(null)}>

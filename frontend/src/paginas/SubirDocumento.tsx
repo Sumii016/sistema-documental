@@ -17,7 +17,8 @@ import VisorImagen from '@/componentes/VisorImagen';
 import VisorPdf from '@/componentes/VisorPdf';
 import { cn } from '@/lib/utils';
 import { api, ErrorApi } from '@/api';
-import { ACEPTADOS, esExcel, EXTENSIONES_ACEPTADAS, hoy, MAX_MB, tamano, tipoDeArchivo } from '@/lib/documentos';
+import { ACEPTADOS, esExcel, esZip, EXTENSIONES_CON_ZIP, hoy, MAX_MB, tamano, tipoDeArchivo } from '@/lib/documentos';
+import CargaMasiva from '@/paginas/CargaMasiva';
 import { fecha } from '@/lib/formato';
 import { useSesion } from '@/sesion';
 import { arbolActivo, arbolPermitido, pedirArbol, todosLosTipos, type Arbol } from '@/lib/modulos';
@@ -108,6 +109,10 @@ export default function SubirDocumento() {
 
   const [datos, setDatos] = useState<Datos>(VACIO);
   const [leidos, setLeidos] = useState<Set<Campo>>(new Set());
+  // campos propios del submódulo (los que configuró el ADMIN): clave -> valor
+  const [extra, setExtra] = useState<Record<string, string>>({});
+  const [extraLeidos, setExtraLeidos] = useState<Set<string>>(new Set());
+  const extraActual = useRef(extra);
   const [vista, setVista] = useState<Vista | null>(null);
   const [leyendo, setLeyendo] = useState(false);
   const [sugerencia, setSugerencia] = useState<{ tipo: string; motivo: string } | null>(null);
@@ -115,12 +120,17 @@ export default function SubirDocumento() {
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [confirmar, setConfirmar] = useState(false); // "¿Guardar este documento?"
+  // 2 o más archivos, o un ZIP: se pasa a "Subir varios"
+  const [varios, setVarios] = useState<File[] | null>(null);
   const lecturaActual = useRef(0); // si eligen otro archivo, se ignora la lectura del anterior
   const datosActuales = useRef(datos);
 
   useEffect(() => {
     datosActuales.current = datos;
   }, [datos]);
+  useEffect(() => {
+    extraActual.current = extra;
+  }, [extra]);
 
   // Submódulo con el que se leyó el archivo (cada submódulo puede tener su propio lector)
   const tipoLeido = useRef(tipo);
@@ -165,6 +175,8 @@ export default function SubirDocumento() {
   const tipoElegido = submodulos.find((t) => t.codigo === tipo) ?? null;
   // Es factura si su módulo o su nombre dicen "factura" (para el aviso del formato del SAR)
   const esFactura = /factura/i.test(moduloElegido?.nombre ?? '') || /factura/i.test(tipoElegido?.nombre ?? '');
+  // campos propios del submódulo elegido (Admin -> Módulos -> Campos)
+  const camposExtra = tipoElegido?.campos ?? [];
 
   // Si cambia el submódulo con un archivo ya elegido, se vuelve a leer con SU lector.
   // Lo que llenó el sistema (amarillo, sin tocar) se reemplaza; lo que escribió la persona se respeta.
@@ -175,6 +187,11 @@ export default function SubirDocumento() {
     datosActuales.current = limpio;
     setDatos(limpio);
     setLeidos(new Set());
+    // campos propios: se borra lo que llenó el sistema (el otro submódulo tiene otros campos)
+    const extraLimpio = Object.fromEntries(Object.entries(extraActual.current).filter(([k]) => !extraLeidos.has(k)));
+    extraActual.current = extraLimpio;
+    setExtra(extraLimpio);
+    setExtraLeidos(new Set());
     void leer(vista.archivo, tipo);
     // solo cuando cambia el submódulo
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -230,7 +247,12 @@ export default function SubirDocumento() {
       const cuerpo = new FormData();
       cuerpo.append('archivo', f);
       const ruta = `/documentos/leer${codigo ? `?tipo=${encodeURIComponent(codigo)}` : ''}`;
-      const r = await api<{ campos: Partial<Record<Campo, string>>; advertencias: string[]; sugerencia?: { tipo: string; motivo: string }; }>(ruta, {
+      const r = await api<{
+        campos: Partial<Record<Campo, string>>;
+        datos?: Record<string, string>; // campos propios del submódulo que encontró
+        advertencias: string[];
+        sugerencia?: { tipo: string; motivo: string };
+      }>(ruta, {
         method: 'POST',
         body: cuerpo,
       });
@@ -248,10 +270,23 @@ export default function SubirDocumento() {
       }
       setDatos(nuevo);
       setLeidos(llenados);
+      // campos propios: igual, solo se llenan los vacíos
+      const extraNuevo = { ...extraActual.current };
+      const extraLlenados = new Set<string>();
+      for (const [clave, valor] of Object.entries(r.datos ?? {})) {
+        if (valor && !extraNuevo[clave]) {
+          extraNuevo[clave] = valor;
+          extraLlenados.add(clave);
+        }
+      }
+      extraActual.current = extraNuevo;
+      setExtra(extraNuevo);
+      setExtraLeidos(extraLlenados);
       r.advertencias.forEach((a) => toast.warning(a));
       // si la persona no habia elegido submadulo, se preselecciona el sugerido
       // (el servidor ya leyo con ese lector: no se vuelve a leer)
-      const s = r.sugerencia ?? null;
+      // solo se sugiere un submódulo que la persona puede usar en este departamento
+      const s = r.sugerencia && arbol && todosLosTipos(arbol).some((t) => t.codigo === r.sugerencia!.tipo) ? r.sugerencia : null;
       setSugerencia(s);
       if (s && !codigo) {
         const m = arbol?.modulos.find((x) => x.tipos.some((t) => t.codigo === s.tipo));
@@ -287,6 +322,9 @@ export default function SubirDocumento() {
     setDatos(VACIO);
     datosActuales.current = VACIO;
     setLeidos(new Set());
+    setExtra({});
+    extraActual.current = {};
+    setExtraLeidos(new Set());
     setSugerencia(null);
     setVista({ archivo: f, datos: await f.arrayBuffer(), tipo: mime });
     if (!esExcel(mime)) void leer(f, tipo); // los excel no se leen: ya traen sus datos
@@ -299,12 +337,23 @@ export default function SubirDocumento() {
     setLeyendo(false);
     setDatos(VACIO);
     setLeidos(new Set());
+    setExtra({});
+    extraActual.current = {};
+    setExtraLeidos(new Set());
+  }
+
+  /** Uno solo: el formulario de siempre (con vista previa y lectura). Varios o un ZIP: "Subir varios" */
+  function recibir(lista: FileList | null) {
+    const archivos = Array.from(lista ?? []);
+    if (archivos.length === 0) return;
+    if (archivos.length === 1 && !esZip(archivos[0]!)) void elegir(archivos[0]);
+    else setVarios(archivos);
   }
 
   function alSoltar(e: DragEvent<HTMLLabelElement>) {
     e.preventDefault();
     setArrastrando(false);
-    void elegir(e.dataTransfer.files[0]);
+    recibir(e.dataTransfer.files);
   }
 
   /** Paso 1: validar y mostrar el resumen para confirmar */
@@ -317,6 +366,8 @@ export default function SubirDocumento() {
       const faltan = OBLIGATORIOS_FACTURA_CLIENTE.filter((o) => !datos[o.campo].trim()).map((o) => o.nombre);
       if (faltan.length > 0) return setError(`Faltan datos obligatorios: ${faltan.join(', ')}.`);
     }
+    const faltanExtra = camposExtra.filter((c) => c.obligatorio && !(extra[c.clave] ?? '').trim()).map((c) => c.etiqueta);
+    if (faltanExtra.length > 0) return setError(`Faltan datos obligatorios: ${faltanExtra.join(', ')}.`);
     if (!archivo) return setError('Adjunta el documento.');
     setConfirmar(true);
   }
@@ -333,6 +384,11 @@ export default function SubirDocumento() {
       if (DE_FACTURA_CLIENTE.includes(clave) && tipo !== FACTURA_CLIENTE) continue;
       if (valor.trim()) cuerpo.append(clave, valor.trim()); // los vacios no se mandan
     }
+    // campos propios: solo los del submódulo elegido y con valor
+    const datosExtra = Object.fromEntries(
+      camposExtra.map((c) => [c.clave, (extra[c.clave] ?? '').trim()]).filter(([, v]) => v),
+    );
+    if (Object.keys(datosExtra).length > 0) cuerpo.append('datos', JSON.stringify(datosExtra));
     cuerpo.append('archivo', archivo);
 
     setEnviando(true);
@@ -366,7 +422,7 @@ export default function SubirDocumento() {
   // solo los 4 básicos cuentan como "vacíos" (la orden de compra puede no existir)
   const vacios = [...BASICOS, ...(esFacturaCliente ? (['codigoCliente'] as Campo[]) : [])].filter((c) => !datos[c].trim());
   const avisos: string[] = [];
-  if (leidos.size > 0) avisos.push(`${leidos.size} dato(s) los llenó el sistema y no los has corregido: compáralos con la vista previa.`);
+  if (leidos.size + extraLeidos.size > 0) avisos.push(`${leidos.size + extraLeidos.size} dato(s) los llenó el sistema y no los has corregido: compáralos con la vista previa.`);
   if (!carpetaId) avisos.push('No elegiste carpeta: quedará suelto en la raíz del departamento.');
   if (vacios.length > 0) avisos.push('Hay datos vacíos: sin ellos será más difícil encontrar el documento.');
   if (esFactura && datos.numeroDocumento && !/^\d{3}-\d{3}-\d{2}-\d{8}$/.test(datos.numeroDocumento.trim())) {
@@ -389,7 +445,23 @@ export default function SubirDocumento() {
           { etiqueta: 'Orden de compra', valor: datos.ordenCompra.trim() },
         ]
       : []),
+    ...camposExtra.map((c) => {
+      const v = (extra[c.clave] ?? '').trim();
+      return { etiqueta: c.etiqueta, valor: c.tipo === 'fecha' && v ? fecha(v) : v };
+    }),
   ];
+
+  // varios archivos o un ZIP: la pantalla de "Subir varios", con el mismo destino ya elegido
+  if (varios) {
+    return (
+      <CargaMasiva
+        iniciales={varios}
+        departamentoInicial={departamentoId}
+        carpetaInicial={carpetaId}
+        alVolver={() => setVarios(null)}
+      />
+    );
+  }
 
   if (permitidos.length === 0) {
     return (
@@ -443,6 +515,9 @@ export default function SubirDocumento() {
               <span className="text-sm text-muted-foreground">
                 o haz clic para elegirlo · PDF, imagen o Excel · máx. {MAX_MB} MB
               </span>
+              <span className="text-xs text-muted-foreground">
+                ¿Son varios? Arrástralos todos juntos o un <strong>.zip</strong>: se suben de una vez.
+              </span>
             </label>
           ) : (
             <Card className="gap-0 overflow-hidden py-0">
@@ -482,10 +557,11 @@ export default function SubirDocumento() {
           <input
             id="archivo"
             type="file"
-            accept={EXTENSIONES_ACEPTADAS}
+            multiple
+            accept={EXTENSIONES_CON_ZIP}
             className="sr-only"
             onChange={(e) => {
-              void elegir(e.target.files?.[0]);
+              recibir(e.target.files);
               e.target.value = ''; // permite volver a elegir el mismo archivo
             }}
           />
@@ -643,6 +719,37 @@ export default function SubirDocumento() {
                   </CampoForm>
                 </>
               )}
+
+              {/* Campos propios del submódulo (los configura el ADMIN) */}
+              {camposExtra.map((c) => {
+                const id = `extra-${c.clave}`;
+                const leido = extraLeidos.has(c.clave);
+                return (
+                  <CampoForm key={c.clave} id={id} etiqueta={c.etiqueta} leido={leido} obligatorio={c.obligatorio}>
+                    <Input
+                      id={id}
+                      value={extra[c.clave] ?? ''}
+                      className={cn('h-11', leido && 'border-amber-400 bg-amber-50')}
+                      {...(c.tipo === 'fecha'
+                        ? { type: 'date' }
+                        : c.tipo === 'numero'
+                          ? { inputMode: 'decimal' as const, placeholder: '0.00' }
+                          : c.tipo === 'rtn'
+                            ? { inputMode: 'numeric' as const, maxLength: 16, placeholder: '14 dígitos' }
+                            : { maxLength: 200 })}
+                      onChange={(e) => {
+                        const valor = e.target.value;
+                        setExtra((x) => ({ ...x, [c.clave]: valor }));
+                        setExtraLeidos((s) => {
+                          const nuevo = new Set(s);
+                          nuevo.delete(c.clave);
+                          return nuevo;
+                        });
+                      }}
+                    />
+                  </CampoForm>
+                );
+              })}
             </fieldset>
 
             <p className="rounded-lg border border-[#f0d9a8] bg-[#fff8ec] p-3 text-sm text-[#6b4a0d]">

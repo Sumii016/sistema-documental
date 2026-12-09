@@ -17,7 +17,7 @@ import { api, apiArchivo, ErrorApi, guardarArchivo } from '@/api';
 import { avisarAprobaciones, tamano, VISIBLES } from '@/lib/documentos';
 import { fecha, fechaHora } from '@/lib/formato';
 import { useSesion } from '@/sesion';
-import type { Documento, EstadoEdicion } from '@/tipos';
+import type { Documento, EstadoEdicion, TipoCampo, TipoDocumento } from '@/tipos';
 
 interface Estado {
   id: string;
@@ -55,12 +55,25 @@ export default function DetalleDocumento() {
   const [versionEdicion, setVersionEdicion] = useState(0);
   const [dialogo, setDialogo] = useState<'permiso' | 'rechazo' | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // submódulos con sus campos propios (para mostrar sus nombres)
+  const [tiposDef, setTiposDef] = useState<TipoDocumento[]>([]);
 
   const cargando = estado?.id !== id;
   const doc = cargando ? null : (estado?.doc ?? null);
   const docId = doc?.id;
   const visible = doc ? VISIBLES.includes(doc.mimeType) : false;
   const leyendo = doc?.estadoLectura === 'PENDIENTE' || doc?.estadoLectura === 'PROCESANDO';
+
+  // campos propios de cada submódulo (los configura el ADMIN): solo para sus nombres y formato
+  useEffect(() => {
+    let vigente = true;
+    api<TipoDocumento[]>('/tipos-documento')
+      .then((t) => vigente && setTiposDef(t))
+      .catch(() => {}); // sin la lista, se ven con su clave interna
+    return () => {
+      vigente = false;
+    };
+  }, []);
 
   // 1. los datos del documento
   useEffect(() => {
@@ -192,6 +205,14 @@ export default function DetalleDocumento() {
   const archivoListo = archivo && archivo.id === docId ? archivo : null;
   const titulo = doc ? (doc.tipoCodigo === 'FAC' ? 'Factura' : doc.tipo) : '';
   const esFacturaCliente = doc?.tipoCodigo === 'FAC';
+  // campos propios: los definidos en su submódulo + los guardados que ya no están definidos (no se esconden)
+  const definicion = tiposDef.find((t) => t.codigo === doc?.tipoCodigo)?.campos ?? [];
+  const camposExtra: { clave: string; etiqueta: string; tipo: TipoCampo }[] = [
+    ...definicion.map((c) => ({ clave: c.clave, etiqueta: c.etiqueta, tipo: c.tipo })),
+    ...Object.keys(doc?.datos ?? {})
+      .filter((k) => !definicion.some((c) => c.clave === k))
+      .map((k) => ({ clave: k, etiqueta: k.replace(/_/g, ' '), tipo: 'texto' as const })),
+  ];
 
   return (
     <div className="flex flex-col gap-6">
@@ -379,6 +400,15 @@ export default function DetalleDocumento() {
                           <Dato etiqueta="Orden de compra">{doc.ordenCompra ?? '—'}</Dato>
                         </>
                       )}
+                      {/* campos propios del submódulo */}
+                      {camposExtra.map((c) => {
+                        const valor = doc.datos?.[c.clave];
+                        return (
+                          <Dato key={c.clave} etiqueta={c.etiqueta}>
+                            {valor ? (c.tipo === 'fecha' ? fecha(valor) : valor) : '—'}
+                          </Dato>
+                        );
+                      })}
                       <Dato etiqueta="Tipo">{doc.tipo}</Dato>
                       <Dato etiqueta="Departamento">
                         {doc.departamento}
@@ -406,7 +436,8 @@ export default function DetalleDocumento() {
               // key: al editar, el historial se vuelve a cargar y muestra el cambio
               <Historial
                 key={[doc.numeroDocumento, doc.tipoCodigo, doc.rtn, doc.nombre, doc.fechaDocumento, doc.codigoCliente,
-                  doc.vendedor, doc.tipoVenta, doc.ordenCompra, doc.carpeta, doc.estadoAprobacion].join('|')}
+                  doc.vendedor, doc.tipoVenta, doc.ordenCompra, doc.carpeta, doc.estadoAprobacion,
+                  JSON.stringify(doc.datos ?? {})].join('|')}
                 entidad="documento"
                 id={doc.id}
               />

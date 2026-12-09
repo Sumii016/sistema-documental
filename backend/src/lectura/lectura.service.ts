@@ -1,4 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import type { DatosExtra } from '../tipos-documento/campos';
+import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
+import { extraerCampos, sugerirPorPistas } from './campos-configurados';
+import { EtiquetasLecturaService } from './etiquetas-lectura.service';
 import { interpretarDocumento, type ResultadoLectura } from './lector-documentos';
 import { interpretarFacturaCliente } from './lector-factura-cliente';
 import { OcrService } from './ocr.service';
@@ -8,8 +14,11 @@ import { clasificarFactura, FACTURA_CLIENTE, type Sugerencia } from './clasifica
 const MIN_CARACTERES = 20; // menos que esto: el pdf no trae texto (es un escaneo)
 const MAX_PAGINAS_OCR = 3;
 
-/** lo leido + el submodulo que el sistema sugiere (si parece factura) */
-export type LecturaConSugerencia = ResultadoLectura & { sugerencia?: Sugerencia };
+/**
+ * lo leido + el submodulo que el sistema sugiere + los campos propios de ese submódulo
+ * (datos: lo que encontró de los campos que configuró el ADMIN)
+ */
+export type LecturaConSugerencia = ResultadoLectura & { sugerencia?: Sugerencia; datos: DatosExtra };
 
 /**
  * lee CUALQUIER documento y sugiere numero, RTN, nombre y fecha:
@@ -21,7 +30,11 @@ export type LecturaConSugerencia = ResultadoLectura & { sugerencia?: Sugerencia 
  */
 @Injectable()
 export class LecturaService {
-  constructor(private readonly ocr: OcrService) {}
+  constructor(
+    private readonly ocr: OcrService,
+    @InjectRepository(TipoDocumento) private readonly tipos: Repository<TipoDocumento>,
+    private readonly etiquetas: EtiquetasLecturaService,
+  ) {}
 
   async leerTexto(contenido: Buffer, mime: string): Promise<string> {
     if (mime === 'application/pdf') {
@@ -45,22 +58,33 @@ export class LecturaService {
     const texto = await this.leerTexto(contenido, mime);
     // EMPRESA_RTN: el RTN de la empresa (en .env) nunca se toma como RTN del cliente o proveedor
     const rtnPropio = process.env.EMPRESA_RTN;
-    const sugerencia = clasificarFactura(texto, { rtnPropio});
+    // submódulos activos con su configuración (campos y pistas que definió el ADMIN)
+    const activos = await this.tipos.find({ where: { activo: true } });
+    // 1. facturas: su clasificador exacto. 2. lo demás: las pistas de cada submódulo
+    const sugerencia = clasificarFactura(texto, { rtnPropio }) ?? sugerirPorPistas(texto, activos);
     const tipoUsado = tipo ?? sugerencia?.tipo; // sin submodulo elegido: se usa el sugerido
+    const campos = activos.find((t) => t.codigo === tipoUsado)?.campos ?? [];
+    const datos = extraerCampos(texto, campos);
 
     if (tipoUsado === FACTURA_CLIENTE) {
       const exacto = interpretarFacturaCliente(texto, { rtnPropio });
       // si el formato no coincide (otra factura subida aqui por error), se usa el generico
-      if (exacto.campos.numeroDocumento) return { ...exacto, sugerencia };
+      if (exacto.campos.numeroDocumento) return { ...exacto, sugerencia, datos };
     }
-    const generico = interpretarDocumento(texto, { rtnPropio });
+    const generico = interpretarDocumento(texto, {
+      rtnPropio,
+      // EMPRESA_NOMBRE: el nombre de la empresa (en .env) nunca se toma como cliente o proveedor
+      nombrePropio: process.env.EMPRESA_NOMBRE,
+      // las etiquetas extra de Admin -> Lectura (valen para todos los documentos)
+      etiquetas: await this.etiquetas.obtener(),
+    });
     // si no se pudo clasificar pero el lector generico encontro un numero de factura del SAR
     // (tolera el "ruido" del OCR), es una factura que no emitio la empresa: de proveedor
     const sugerenciaFinal =
       sugerencia ??
-      (/^\d{3}-\d{3}-\d{2}-\d{8}$/.test(generico.campos.numeroDocumento ?? '')
+      (/^\d{3}-?\d{3}-?\d{2}-\d{8}$/.test(generico.campos.numeroDocumento ?? '')
         ? { tipo: 'FPR', motivo: 'tiene número de factura del SAR y no la emitió la empresa' }
         : undefined);
-    return { ...generico, sugerencia: sugerenciaFinal };
+    return { ...generico, sugerencia: sugerenciaFinal, datos };
   }
 }

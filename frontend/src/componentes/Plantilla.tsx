@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
-  Archive, Blocks, Building2, ChevronRight, ClipboardCheck, LayoutDashboard, ChevronsUpDown, Folder, History, LogOut,
+  Archive, Blocks, Printer, ScanText, Shapes, Building2, ChevronRight, ClipboardCheck, LayoutDashboard, ChevronsUpDown, Folder, History, LogOut,
   Trash2, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -65,13 +65,17 @@ const NOMBRES: Record<string, string> = {
   '/otros': 'Otros documentos',
   '/buscar': 'Buscar documentos',
   '/subir': 'Subir documento',
+  '/carga-masiva': 'Carga masiva',
   '/usuarios': 'Usuarios',
   '/actividad': 'Actividad',
   '/admin/departamentos': 'Departamentos',
   '/admin/papelera': 'Papelera',
   '/admin/modulos': 'Módulos',
+  '/admin/lectura': 'Lectura de documentos',
+  '/admin/escaneres': 'Escáneres',
   '/perfil': 'Mi perfil',
   '/aprobaciones': 'Aprobaciones',
+  '/por-clasificar': 'Por clasificar',
 };
 
 function migasDe(ruta: string, sub: string, departamentos: MiDepartamento[], arbol: Arbol): Miga[] {
@@ -397,6 +401,8 @@ export default function Plantilla() {
     { ruta: '/', texto: 'Inicio', icono: LayoutDashboard },
     // todos: lo que envié. Jefes y ADMIN: además lo que deben revisar (con el número)
     { ruta: '/aprobaciones', texto: 'Aprobaciones', icono: ClipboardCheck, contador: esJefe ? porRevisar : 0 },
+    // lo subido como "Otro" que parece otro tipo: lo clasifica quien puede subir
+    { ruta: '/por-clasificar', texto: 'Por clasificar', icono: Shapes, visible: departamentos.some((d) => d.puedeSubir) },
   ];
 
   // "Datos históricos" no va con los departamentos: va en Administración
@@ -414,6 +420,8 @@ export default function Plantilla() {
   const ADMINISTRACION: Opcion[] = [
     { ruta: '/admin/departamentos', texto: 'Departamentos', icono: Building2, visible: esAdmin },
     { ruta: '/admin/modulos', texto: 'Módulos', icono: Blocks, visible: esAdmin },
+    { ruta: '/admin/lectura', texto: 'Lectura', icono: ScanText, visible: esAdmin },
+    { ruta: '/admin/escaneres', texto: 'Escáneres', icono: Printer, visible: esAdmin },
     { ruta: '/usuarios', texto: 'Usuarios', icono: Users, visible: esAdmin },
     {
       ruta: historico ? `/departamentos/${historico.id}` : '/admin/departamentos',

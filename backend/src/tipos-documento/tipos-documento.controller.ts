@@ -6,6 +6,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -21,6 +22,7 @@ import { Roles } from '../auth/roles.decorator';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { UsuarioActual } from '../auth/usuario-actual.decorator';
 import { ActualizarTipoDocumentoDto } from './dto/actualizar-tipo-documento.dto';
+import { ConfigurarTipoDto } from './dto/configurar-tipo.dto';
 import { CrearTipoDocumentoDto } from './dto/crear-tipo-documento.dto';
 import { ActualizarModuloDto, CrearModuloDto } from './dto/modulo.dto';
 import { TiposDocumentoService } from './tipos-documento.service';
@@ -102,5 +104,21 @@ export class TiposDocumentoController {
   @ApiNotFoundResponse({ description: 'No existe' })
   actualizar(@Param('id', ParseIntPipe) id: number, @Body() datos: ActualizarTipoDocumentoDto) {
     return this.servicio.actualizar(id, datos);
+  }
+
+  @Put(':id/configuracion')
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary: 'Campos propios del submódulo y palabras clave para reconocerlo',
+    description:
+      'Reemplaza la configuración completa. Hasta 15 campos (texto, número, fecha o RTN) y 20 pistas. ' +
+      'Los documentos ya guardados no cambian.',
+  })
+  @ApiOkResponse({ description: 'El submódulo con su configuración nueva' })
+  @ApiBadRequestResponse({ description: 'Datos inválidos o claves repetidas' })
+  @ApiForbiddenResponse({ description: 'Solo administradores' })
+  @ApiNotFoundResponse({ description: 'No existe' })
+  configurar(@Param('id', ParseIntPipe) id: number, @Body() dto: ConfigurarTipoDto) {
+    return this.servicio.configurar(id, dto);
   }
 }

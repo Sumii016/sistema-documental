@@ -39,6 +39,9 @@ export const ACCIONES = [
   'EDICION_SOLICITADA',
   'EDICION_APROBADA',
   'EDICION_RECHAZADA',
+  'AJUSTES_LECTURA_CAMBIADOS',
+  'DOCUMENTO_CLASIFICADO',
+  'ESCANER_CONFIGURADO',
 ] as const;
 export type Accion = (typeof ACCIONES)[number];
 

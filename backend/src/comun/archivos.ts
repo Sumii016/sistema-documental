@@ -19,3 +19,16 @@ export function detectarTipo(contenido: Buffer) {
 export function escaparLike(texto: string): string {
   return texto.replace(/[\\%_]/g, '\\$&');
 }
+
+
+/**
+ * Nombre del archivo tal como lo escribió la persona.
+ * Multer lee el nombre como latin1, pero los navegadores lo mandan en UTF-8:
+ * "Cotización.pdf" llegaba como "CotizaciÃ³n.pdf". Aquí se corrige.
+ * Si el nombre no tiene tildes ni ñ, o ya venía bien, se deja igual.
+ */
+export function nombreArchivo(original: string): string {
+  if (!/[\u0080-\u00ff]/.test(original)) return original; // sin tildes: nada que corregir
+  const utf8 = Buffer.from(original, 'latin1').toString('utf8');
+  return utf8.includes('\uFFFD') ? original : utf8; // si no era UTF-8, se deja como llegó
+}

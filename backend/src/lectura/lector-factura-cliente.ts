@@ -23,7 +23,8 @@ export interface DatosFacturaCliente extends DatosLeidos {
 // "el primer número que parezca factura".
 // Función pura: recibe texto, devuelve datos. No guarda ni registra nada (el texto es de clientes).
 
-const NUMERO = /Factura\s*N[oº°]\.?\s*:?\s*(\d{3}-\d{3}-\d{2}-\d{8})/i;
+// "Factura No: 000-001-01-00012345" o "Factura No: 02800101-00000436" (las 3 primeras partes juntas)
+const NUMERO = /Factura\s*N[oº°]\.?\s*:?\s*(\d{3}-?\d{3}-?\d{2}-\d{8})/i;
 const ENCABEZADO_FECHA = /\bD[ií]a\b.*\bMes\b.*\bA[ñn]o\b/i;
 const ENCABEZADO_CLIENTE = /C[óo]digo\s+de\s+cliente.*\bNombre\b/i;
 const ENCABEZADO_VENTA = /Vendido\s+por.*Tipo\s+de\s+venta/i;
@@ -95,12 +96,19 @@ export function interpretarFacturaCliente(
     const utiles = (hasta >= 0 ? candidatas.slice(0, hasta) : candidatas).filter(
       (l) => !/^(ORIGINAL|COPIA)\b/i.test(l),
     );
-    const linea = utiles.find((l) => l.split(/\s{2,}/).length >= 2) ?? utiles[0] ?? '';
-    const valores = linea.split(/\s{2,}/).filter(Boolean);
+        // Normalmente los datos van en UNA línea; pero si el vendedor es largo, el lector de PDF
+    // puede poner el tipo de venta un poco más abajo, en OTRA línea: se juntan las 2 primeras.
+    const linea = utiles.find((l) => l.split(/\s{2,}/).length >= 2);
+    const valores = (linea ? [linea] : utiles.slice(0, 2)).flatMap((l) => l.split(/\s{2,}/).filter(Boolean));
     if (valores[0] && valores[0].length >= 2) campos.vendedor = valores[0].slice(0, 100);
     for (const v of valores.slice(1)) {
       if (/\d/.test(v)) campos.ordenCompra ??= v.slice(0, 50);
       else campos.tipoVenta ??= v.toUpperCase().slice(0, 40);
+    }
+    // Último recurso: "Contado" o "Crédito" en cualquiera de esas líneas
+    if (!campos.tipoVenta) {
+      const m = /\b(contado|cr[eé]dito)\b/i.exec(utiles.join(' '));
+      if (m) campos.tipoVenta = m[1]!.toUpperCase();
     }
   }
 

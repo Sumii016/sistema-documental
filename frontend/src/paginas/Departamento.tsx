@@ -239,7 +239,7 @@ export default function Departamento() {
             <Button asChild size="lg">
               <Link to={subirAqui}>
                 <Upload aria-hidden="true" />
-                Subir aquí
+                Subir aquí (uno o varios)
               </Link>
             </Button>
           )}

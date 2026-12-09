@@ -84,6 +84,8 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar, pedirJustifi
   const [tipos, setTipos] = useState<TipoDocumento[]>([]);
   const [confirmando, setConfirmando] = useState(false);
   const [guardando, setGuardando] = useState(false);
+  // campos propios del submódulo: clave -> valor
+  const [extra, setExtra] = useState<Record<string, string>>(() => ({ ...(doc.datos ?? {}) }));
 
   useEffect(() => {
     api<TipoDocumento[]>('/tipos-documento')
@@ -96,6 +98,10 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar, pedirJustifi
   const cambios = (Object.keys(ETIQUETAS) as (keyof Formulario)[]).filter(
     (c) => form[c].trim() !== original[c],
   );
+  // campos propios del submódulo ELEGIDO (si cambia el tipo, cambian los campos)
+  const camposExtra = tipos.find((t) => t.codigo === form.tipo)?.campos ?? [];
+  const cambiosExtra = camposExtra.filter((c) => (extra[c.clave] ?? '').trim() !== (doc.datos?.[c.clave] ?? ''));
+  const hayCambios = cambios.length > 0 || cambiosExtra.length > 0;
   const nombreTipo = (codigo: string) => tipos.find((t) => t.codigo === codigo)?.nombre ?? codigo;
   const mostrar = (c: keyof Formulario, valor: string) =>
     !valor ? '(vacío)' : c === 'tipo' ? nombreTipo(valor) : c === 'fechaDocumento' ? fecha(valor) : valor;
@@ -109,7 +115,12 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar, pedirJustifi
 
   function revisar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (cambios.length === 0) return cerrar();
+    if (!hayCambios) return cerrar();
+    const faltan = camposExtra.filter((c) => c.obligatorio && !(extra[c.clave] ?? '').trim()).map((c) => c.etiqueta);
+    if (faltan.length > 0) {
+      toast.error(`Faltan datos obligatorios: ${faltan.join(', ')}.`);
+      return;
+    }
     if (esFacturaCliente) {
       const faltan = OBLIGATORIOS_FC.filter((o) => !form[o.campo].trim()).map((o) => o.nombre);
       if (faltan.length > 0) {
@@ -126,7 +137,11 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar, pedirJustifi
     if (faltanLetras > 0) return;
     setGuardando(true);
     try {
-      const cuerpo: Record<string, string> = Object.fromEntries(cambios.map((c) => [c, form[c].trim()]));
+      const cuerpo: Record<string, unknown> = Object.fromEntries(cambios.map((c) => [c, form[c].trim()]));
+      // campos propios: solo los que cambiaron ('' = se borra)
+      if (cambiosExtra.length > 0) {
+        cuerpo.datos = Object.fromEntries(cambiosExtra.map((c) => [c.clave, (extra[c.clave] ?? '').trim()]));
+      }
       if (pedirJustificacion) cuerpo.justificacion = justificacion.trim();
       const actualizado = await api<Documento>(`/documentos/${doc.id}`, {
         method: 'PATCH',
@@ -225,9 +240,34 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar, pedirJustifi
               </div>
             )}
 
+            {/* Campos propios del submódulo (los configura el ADMIN) */}
+            {camposExtra.map((c) => (
+              <div key={c.clave} className="grid gap-2">
+                <Label htmlFor={`e-extra-${c.clave}`}>
+                  {c.etiqueta}
+                  {c.obligatorio && <span className="text-destructive"> *</span>}
+                </Label>
+                <Input
+                  id={`e-extra-${c.clave}`}
+                  value={extra[c.clave] ?? ''}
+                  {...(c.tipo === 'fecha'
+                    ? { type: 'date' }
+                    : c.tipo === 'numero'
+                      ? { inputMode: 'decimal' as const }
+                      : c.tipo === 'rtn'
+                        ? { inputMode: 'numeric' as const, maxLength: 16 }
+                        : { maxLength: 200 })}
+                  onChange={(e) => {
+                    const valor = e.target.value;
+                    setExtra((x) => ({ ...x, [c.clave]: valor }));
+                  }}
+                />
+              </div>
+            ))}
+
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={cerrar}>Cancelar</Button>
-              <Button type="submit" disabled={cambios.length === 0}>Revisar cambios</Button>
+              <Button type="submit" disabled={!hayCambios}>Revisar cambios</Button>
             </div>
           </form>
         ) : (
@@ -243,6 +283,21 @@ export default function EditarDocumento({ doc, alCerrar, alGuardar, pedirJustifi
                   </p>
                 </li>
               ))}
+              {cambiosExtra.map((c) => {
+                const antes = doc.datos?.[c.clave] ?? '';
+                const despues = (extra[c.clave] ?? '').trim();
+                const ver = (v: string) => (!v ? '(vacío)' : c.tipo === 'fecha' ? fecha(v) : v);
+                return (
+                  <li key={c.clave} className="rounded-lg border p-3 text-sm">
+                    <p className="mb-1 text-xs text-muted-foreground">{c.etiqueta}</p>
+                    <p className="flex flex-wrap items-center gap-2">
+                      <span className="text-muted-foreground line-through">{ver(antes)}</span>
+                      <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+                      <span className="font-semibold">{ver(despues)}</span>
+                    </p>
+                  </li>
+                );
+              })}
             </ul>
             {pedirJustificacion && (
               <div className="grid gap-2">
