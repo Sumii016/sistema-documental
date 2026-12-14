@@ -58,6 +58,8 @@ export interface Documento {
   tipoVenta: string | null;
   ordenCompra: string | null;
   datos: Record<string, string>; // campos propios del submódulo: { numero_contrato: "C-045" }
+  // de dónde vino si no lo subió una persona: { fuente: 'SAP', docNum, respuesta: <lo que respondió SAP> }
+  origen?: Record<string, unknown> | null;
   estadoAprobacion: EstadoAprobacion;
   motivoRechazo: string | null; // solo si el jefe lo rechazó
   revisadoEn: string | null;
@@ -203,7 +205,8 @@ export type Accion =
   | 'EDICION_RECHAZADA'
   | 'AJUSTES_LECTURA_CAMBIADOS'
   | 'DOCUMENTO_CLASIFICADO'
-  | 'ESCANER_CONFIGURADO';
+  | 'ESCANER_CONFIGURADO'
+  | 'SAP_CONFIGURADO';
 
 // un registro de GET /auditoria
 export interface RegistroAuditoria {

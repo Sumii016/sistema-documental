@@ -86,6 +86,8 @@ export interface DocumentoVista {
   ordenCompra: string | null;
   /** campos propios del submódulo: { "numero_contrato": "C-2026-045" } */
   datos: Record<string, string>;
+  /** de dónde vino (SAP): lo que respondió el otro sistema. null = lo subió una persona */
+  origen: Record<string, unknown> | null;
   estadoLectura: string;
   departamentoId: string;
   departamento: string;
@@ -271,6 +273,75 @@ export class DocumentosService {
         subidoPor: `escaner:${destino.origen}`,
         datos: {},
         estadoLectura: 'PENDIENTE', // la cola lo lee y sugiere el tipo ("Por clasificar")
+        estadoAprobacion: 'PENDIENTE', // siempre lo revisa una persona
+      });
+      await this.storage.subir(clave, contenido, tipo.mime);
+    });
+    return { estado: 'SUBIDO', documento: await this.vista(id) };
+  }
+
+    /**
+   * Un adjunto que vino de SAP (lo llama el conector SAP, no una persona).
+   * Igual que un escaneo: entra POR APROBAR en el departamento configurado, pero con el submódulo
+   * configurado (Facturas Proveedores) y acepta también Excel. El No. SAP queda en "subido por"
+   * ("sap:10001223"), así se encuentra buscando ese número.
+   */
+  async importarDeSap(
+    contenido: Buffer,
+    nombreArchivo: string,
+    destino: {
+      departamentoId: string;
+      carpetaId: string | null;
+      tipoCodigo: string;
+      docNum: number;
+      leer: boolean; // true = pasa por la lectura (facturas de cliente); false = sus datos son los de SAP
+      origen: Record<string, unknown>; // los datos de SAP: se muestran en el detalle
+    },
+  ): Promise<
+    | { estado: 'SUBIDO'; documento: DocumentoVista }
+    | { estado: 'REPETIDO'; documentoId: string } // ya estaba: se devuelve cuál es, para el enlace
+    | { estado: 'NO_PERMITIDO' }
+  > {
+    const departamento = await this.dataSource
+      .getRepository(Departamento)
+      .findOneBy({ id: destino.departamentoId, activo: true });
+    if (!departamento) return { estado: 'NO_PERMITIDO' };
+    const carpeta = destino.carpetaId
+      ? await this.carpetas.findOneBy({ id: destino.carpetaId, departamentoId: destino.departamentoId, eliminadoEn: IsNull() })
+      : null;
+
+    // por su CONTENIDO (no por el nombre): PDF, imagen o Excel sin macros
+    const tipo = detectarTipoDocumento(contenido);
+    if (!tipo) return { estado: 'NO_PERMITIDO' };
+
+    const sha256 = createHash('sha256').update(contenido).digest('hex');
+    const existente = await this.documentos.findOne({
+      select: { id: true },
+      where: { sha256, departamentoId: destino.departamentoId, eliminadoEn: IsNull() },
+    });
+    if (existente) return { estado: 'REPETIDO', documentoId: existente.id };
+
+    const tipoDoc = await this.tipoPorCodigo(destino.tipoCodigo);
+    const id = randomUUID();
+    const esExcel = tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS;
+    const hoy = new Date();
+    const clave = `DOC/${destino.departamentoId}/${hoy.getFullYear()}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${id}.${tipo.ext}`;
+    await this.dataSource.transaction(async (tx) => {
+      await tx.insert(Documento, {
+        id,
+        tipoDocumentoId: tipoDoc.id,
+        departamentoId: destino.departamentoId,
+        carpetaId: carpeta?.id ?? null,
+        objectKey: clave,
+        nombreOriginal: nombreArchivo.slice(0, 255),
+        mimeType: tipo.mime,
+        tamanoBytes: contenido.length,
+        sha256,
+        subidoPor: `sap:${destino.docNum}`,
+        datos: {},
+        origen: destino.origen as Documento['origen'],
+        // facturas de cliente: la lectura llena número, cliente, vendedor...; lo demás usa solo los datos de SAP
+        estadoLectura: destino.leer && !esExcel ? 'PENDIENTE' : 'NO_APLICA',
         estadoAprobacion: 'PENDIENTE', // siempre lo revisa una persona
       });
       await this.storage.subir(clave, contenido, tipo.mime);
@@ -822,6 +893,7 @@ export class DocumentosService {
       .addSelect('d.tipoVenta', 'tipoVenta')
       .addSelect('d.ordenCompra', 'ordenCompra')
       .addSelect('d.datos', 'datos')
+      .addSelect('d.origen', 'origen')
       .addSelect('d.estadoLectura', 'estadoLectura')
       .addSelect('d.departamentoId', 'departamentoId')
       .addSelect('dep.nombre', 'departamento')

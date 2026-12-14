@@ -18,6 +18,7 @@ import MiPerfil from '@/paginas/MiPerfil';
 import Modulo from '@/paginas/Modulo';
 import Papelera from '@/paginas/Papelera';
 import PorClasificar from '@/paginas/PorClasificar';
+import TraerDeSap from '@/paginas/TraerDeSap';
 import SubirDocumento from '@/paginas/SubirDocumento';
 import Usuarios from '@/paginas/Usuarios';
 import AdminModulos from '@/paginas/AdminModulos';
@@ -45,6 +46,7 @@ export default function App() {
           <Route path="/perfil" element={<MiPerfil />} />
           <Route path="/aprobaciones" element={<Aprobaciones />} />
           <Route path="/por-clasificar" element={<PorClasificar />} />
+          <Route path="/traer-de-sap" element={<TraerDeSap />} />
           <Route element={<RutaConRol roles={['ADMIN']} />}>
             <Route path="/actividad" element={<Actividad />} />
             <Route path="/usuarios" element={<Usuarios />} />

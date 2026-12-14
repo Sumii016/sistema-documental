@@ -36,6 +36,7 @@ export const ETIQUETA_ACCION: Record<Accion, string> = {
     AJUSTES_LECTURA_CAMBIADOS: 'Cambió la lectura de documentos',
     DOCUMENTO_CLASIFICADO: 'Clasificó un documento',
     ESCANER_CONFIGURADO: 'Configuró una impresora',
+    SAP_CONFIGURADO: 'Configuró la conexión con SAP',
 };
 
 // fondos claros con texto oscuro: se leen bien y se distinguen tambien por el texto
@@ -58,6 +59,7 @@ export const COLOR_ACCION: Partial<Record<Accion, string>> = {
     AJUSTES_LECTURA_CAMBIADOS: 'bg-slate-100 text-slate-800',
     DOCUMENTO_CLASIFICADO: 'bg-sky-100 text-sky-800',
     ESCANER_CONFIGURADO: 'bg-slate-100 text-slate-800',
+    SAP_CONFIGURADO: 'bg-slate-100 text-slate-800',
 };
 
 /** Todas las acciones, en el orden de arriba (para el filtro de Actividad) */

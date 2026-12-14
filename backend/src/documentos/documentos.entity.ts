@@ -89,6 +89,12 @@ export class Documento {
   @Column({ name: 'motivo_sugerencia', type: 'varchar', length: 300, nullable: true })
   motivoSugerencia!: string | null;
 
+  /** de dónde vino si no lo subió una persona: { fuente: 'SAP', docNum, respuesta: <lo que respondió SAP> } */
+  // Lo que respondió el sistema de origen (ej. SAP). Es JSON libre, por eso "any".
+  @Column({ type: 'jsonb', nullable: true })
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  origen!: Record<string, any> | null;
+  
   @Column({ name: 'estado_lectura', type: 'varchar', length: 20, default: 'PENDIENTE' })
   estadoLectura!: EstadoLectura;
 

@@ -31,6 +31,50 @@ interface Archivo {
   tipo: string;
 }
 
+// ---- Datos de SAP: lo que respondió SAP, mostrado como campos (no como JSON) ----
+// orden en que SAP los manda (la base de datos guarda el JSON sin orden); los que no estén aquí van al final
+const ORDEN_SAP = ['Tipo documento', 'DocEntry', 'NumeroFacturaSAP', 'FacturaProveedor', 'Proveedor', 'NombreArchivo', 'Extension', 'RutaDestino'];
+const posicion = (clave: string) => (ORDEN_SAP.includes(clave) ? ORDEN_SAP.indexOf(clave) : ORDEN_SAP.length);
+
+function ValorSap({ clave, valor }: { clave: string; valor: unknown }): ReactNode {
+  if (valor === null || valor === undefined || valor === '') return '—';
+  if (clave === 'tamanoBytes' && typeof valor === 'number') return tamano(valor);
+  if (typeof valor === 'boolean') return valor ? 'Sí' : 'No';
+  if (Array.isArray(valor)) {
+    if (valor.length === 0) return '—';
+    return (
+      <ul className="list-disc space-y-0.5 pl-4">
+        {valor.map((v, i) => (
+          <li key={i} className="break-words">
+            {typeof v === 'object' && v !== null ? <DatosSap datos={v} /> : String(v)}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (typeof valor === 'object') return <DatosSap datos={valor} />;
+  return <span className="break-words">{String(valor)}</span>;
+}
+
+function DatosSap({ datos }: { datos: unknown }) {
+  if (!datos || typeof datos !== 'object') return null;
+  const campos = Object.entries(datos as Record<string, unknown>).sort(([a], [b]) => posicion(a) - posicion(b));
+  if (campos.length === 0) return null;
+  return (
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+      {campos.map(([clave, valor]) => (
+        <div key={clave} className={Array.isArray(valor) || (typeof valor === 'object' && valor !== null) ? 'sm:col-span-2' : ''}>
+          {/* el nombre tal cual lo manda SAP */}
+          <dt className="text-xs text-muted-foreground">{clave}</dt>
+          <dd className="font-medium">
+            <ValorSap clave={clave} valor={valor} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
@@ -63,6 +107,8 @@ export default function DetalleDocumento() {
   const docId = doc?.id;
   const visible = doc ? VISIBLES.includes(doc.mimeType) : false;
   const leyendo = doc?.estadoLectura === 'PENDIENTE' || doc?.estadoLectura === 'PROCESANDO';
+  // vino de SAP: no pasa por la lectura; sus datos son lo que respondió SAP
+  const deSap = doc?.origen?.fuente === 'SAP' ? doc.origen : null;
 
   // campos propios de cada submódulo (los configura el ADMIN): solo para sus nombres y formato
   useEffect(() => {
@@ -205,6 +251,8 @@ export default function DetalleDocumento() {
   const archivoListo = archivo && archivo.id === docId ? archivo : null;
   const titulo = doc ? (doc.tipoCodigo === 'FAC' ? 'Factura' : doc.tipo) : '';
   const esFacturaCliente = doc?.tipoCodigo === 'FAC';
+  // lo que lee el sistema: todo lo subido a mano, y las facturas de cliente aunque vengan de SAP
+  const conLectura = !deSap || esFacturaCliente;
   // campos propios: los definidos en su submódulo + los guardados que ya no están definidos (no se esconden)
   const definicion = tiposDef.find((t) => t.codigo === doc?.tipoCodigo)?.campos ?? [];
   const camposExtra: { clave: string; etiqueta: string; tipo: TipoCampo }[] = [
@@ -380,35 +428,51 @@ export default function DetalleDocumento() {
                   {doc && (
                     <div className="flex items-center gap-2">
                       <EstadoAprobacion estado={doc.estadoAprobacion} />
-                      <EstadoLectura estado={doc.estadoLectura} />
+                      {conLectura && <EstadoLectura estado={doc.estadoLectura} />}
                     </div>
                   )}
                 </CardHeader>
                 <CardContent>
                   {doc ? (
                     <dl className="grid gap-4 sm:grid-cols-2">
-                      <Dato etiqueta="Número">{doc.numeroDocumento ?? '—'}</Dato>
-                      <Dato etiqueta="RTN">{doc.rtn ?? '—'}</Dato>
-                      <Dato etiqueta={esFacturaCliente ? 'Cliente' : 'Cliente / proveedor'}>{doc.nombre ?? '—'}</Dato>
-                      <Dato etiqueta="Fecha del documento">{doc.fechaDocumento ? fecha(doc.fechaDocumento) : '—'}</Dato>
-                      {/* Facturas Cliente (o si ya tiene alguno de estos datos) */}
-                      {(esFacturaCliente || doc.codigoCliente || doc.vendedor || doc.tipoVenta || doc.ordenCompra) && (
+                      {conLectura && (
                         <>
-                          <Dato etiqueta="Código de cliente">{doc.codigoCliente ?? '—'}</Dato>
-                          <Dato etiqueta="Vendido por">{doc.vendedor ?? '—'}</Dato>
-                          <Dato etiqueta="Tipo de venta">{doc.tipoVenta ?? '—'}</Dato>
-                          <Dato etiqueta="Orden de compra">{doc.ordenCompra ?? '—'}</Dato>
+                          <Dato etiqueta="Número">{doc.numeroDocumento ?? '—'}</Dato>
+                          <Dato etiqueta="RTN">{doc.rtn ?? '—'}</Dato>
+                          <Dato etiqueta={esFacturaCliente ? 'Cliente' : 'Cliente / proveedor'}>{doc.nombre ?? '—'}</Dato>
+                          <Dato etiqueta="Fecha del documento">{doc.fechaDocumento ? fecha(doc.fechaDocumento) : '—'}</Dato>
+                          {/* Facturas Cliente (o si ya tiene alguno de estos datos) */}
+                          {(esFacturaCliente || doc.codigoCliente || doc.vendedor || doc.tipoVenta || doc.ordenCompra) && (
+                            <>
+                              <Dato etiqueta="Código de cliente">{doc.codigoCliente ?? '—'}</Dato>
+                              <Dato etiqueta="Vendido por">{doc.vendedor ?? '—'}</Dato>
+                              <Dato etiqueta="Tipo de venta">{doc.tipoVenta ?? '—'}</Dato>
+                              <Dato etiqueta="Orden de compra">{doc.ordenCompra ?? '—'}</Dato>
+                            </>
+                          )}
+                          {/* campos propios del submódulo */}
+                          {camposExtra.map((c) => {
+                            const valor = doc.datos?.[c.clave];
+                            return (
+                              <Dato key={c.clave} etiqueta={c.etiqueta}>
+                                {valor ? (c.tipo === 'fecha' ? fecha(valor) : valor) : '—'}
+                              </Dato>
+                            );
+                          })}
                         </>
                       )}
-                      {/* campos propios del submódulo */}
-                      {camposExtra.map((c) => {
-                        const valor = doc.datos?.[c.clave];
-                        return (
-                          <Dato key={c.clave} etiqueta={c.etiqueta}>
-                            {valor ? (c.tipo === 'fecha' ? fecha(valor) : valor) : '—'}
+                      {deSap && (
+                        <>
+                          {/* De SAP: en proveedores son los únicos datos; en facturas de cliente, van debajo de lo leído */}
+                          <div className="sm:col-span-2">
+                            {esFacturaCliente && <p className="mb-3 border-t pt-3 text-sm font-semibold">Datos de SAP</p>}
+                            <DatosSap datos={deSap.datos ?? deSap.respuesta} />
+                          </div>
+                          <Dato etiqueta="Consultado en SAP">
+                            {typeof deSap.consultadoEn === 'string' ? fechaHora(deSap.consultadoEn) : '—'}
                           </Dato>
-                        );
-                      })}
+                        </>
+                      )}
                       <Dato etiqueta="Tipo">{doc.tipo}</Dato>
                       <Dato etiqueta="Departamento">
                         {doc.departamento}
@@ -423,7 +487,7 @@ export default function DetalleDocumento() {
                   ) : (
                     <Skeleton className="h-40 w-full" />
                   )}
-                  {leyendo && (
+                  {leyendo && conLectura && (
                     <p className="mt-4 text-sm text-amber-800">
                       El sistema está leyendo el documento; los datos aparecerán en unos segundos.
                     </p>

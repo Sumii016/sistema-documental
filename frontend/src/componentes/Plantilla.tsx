@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
-  Archive, Blocks, Printer, ScanText, Shapes, Building2, ChevronRight, ClipboardCheck, LayoutDashboard, ChevronsUpDown, Folder, History, LogOut,
+  Archive, Blocks, Plug, Printer, ScanText, Shapes, Building2, ChevronRight, ClipboardCheck, LayoutDashboard, ChevronsUpDown, Folder, History, LogOut,
   Trash2, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -76,6 +76,7 @@ const NOMBRES: Record<string, string> = {
   '/perfil': 'Mi perfil',
   '/aprobaciones': 'Aprobaciones',
   '/por-clasificar': 'Por clasificar',
+  '/traer-de-sap': 'Traer de SAP',
 };
 
 function migasDe(ruta: string, sub: string, departamentos: MiDepartamento[], arbol: Arbol): Miga[] {
@@ -361,6 +362,17 @@ export default function Plantilla() {
   const [versionModulos, setVersionModulos] = useState(0);
   const [porRevisar, setPorRevisar] = useState(0); // aprobaciones pendientes (solo quien aprueba)
   const esJefe = departamentos.some((d) => d.esJefe || d.puedeAprobar); // jefe o permiso "Aprobar"
+  const [sapConectado, setSapConectado] = useState(false); // "Traer de SAP": la conexión existe
+
+  useEffect(() => {
+    let vigente = true;
+    api<{ conectado: boolean }>('/sap/estado')
+      .then((e) => vigente && setSapConectado(e.conectado))
+      .catch(() => {}); // sin respuesta: no se muestra
+    return () => {
+      vigente = false;
+    };
+  }, []);
 
   // Módulos y submódulos activos. Se recargan cuando el ADMIN los cambia.
   useEffect(() => alCambiarModulos(() => setVersionModulos((v) => v + 1)), []);
@@ -403,6 +415,13 @@ export default function Plantilla() {
     { ruta: '/aprobaciones', texto: 'Aprobaciones', icono: ClipboardCheck, contador: esJefe ? porRevisar : 0 },
     // lo subido como "Otro" que parece otro tipo: lo clasifica quien puede subir
     { ruta: '/por-clasificar', texto: 'Por clasificar', icono: Shapes, visible: departamentos.some((d) => d.puedeSubir) },
+    // quien puede subir en algún departamento (lo trae a uno de esos)
+    {
+      ruta: '/traer-de-sap',
+      texto: 'Traer de SAP',
+      icono: Plug,
+      visible: sapConectado && departamentos.some((d) => d.puedeSubir && !d.esHistorico),
+    },
   ];
 
   // "Datos históricos" no va con los departamentos: va en Administración

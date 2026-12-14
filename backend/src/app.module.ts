@@ -18,6 +18,7 @@ import { DepartamentosModule } from './departamentos/departamentos.module';
 import { CarpetasModule } from './carpetas/carpetas.module';
 import { DocumentosModule } from './documentos/documentos.module';
 import { EscaneosModule } from './escaneos/escaneos.module';
+import { SapModule } from './sap/sap.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { EscaneosModule } from './escaneos/escaneos.module';
     CarpetasModule,
     DocumentosModule,
     EscaneosModule, // impresoras que escanean al SGD
+    SapModule, // conexión con SAP (adjuntos de facturas de proveedor)
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
