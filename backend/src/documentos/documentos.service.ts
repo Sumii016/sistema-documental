@@ -14,6 +14,7 @@ import { Carpeta } from '../carpetas/carpeta.entity';
 import { AccesoService } from '../departamentos/acceso.service';
 import { Departamento } from '../departamentos/departamento.entity';
 import { escaparLike, nombreArchivo } from '../comun/archivos';
+import { esDuplicado, UQ_DOCUMENTO_ARCHIVO } from '../comun/errores-bd';
 import { validarDatos } from '../tipos-documento/campos';
 import { StorageService } from '../storage/storage.service';
 import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
@@ -29,14 +30,16 @@ import {
 } from './dto/documento.dto';
 import { FORMATOS, MIME_XLS, MIME_XLSX, detectarTipoDocumento } from './tipos-archivo';
 
-// El sistema empezó en 2026: no se buscan fechas anteriores (ni futuras)
-export const FECHA_INICIO = '2026-01-01';
+// "Datos históricos" empieza en 2021: no se buscan fechas anteriores (ni futuras)
+export const FECHA_INICIO = '2021-01-01';
 const hoyHonduras = () => new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** Días que un documento o carpeta se puede restaurar desde la papelera (luego se oculta, NO se borra) */
 const diasPapelera = () => Math.max(1, Number(process.env.PAPELERA_DIAS) || 30);
 // Zona horaria de la empresa: "este mes" y "por día" se cuentan con la hora de Honduras
 const ZONA = 'America/Tegucigalpa';
+// Fecha por la que se filtra: la que trae el documento o, si no tiene, el día en que se subió (SQL)
+const FECHA_FILTRO = `COALESCE(d.fecha_documento, CAST(d.subido_en AT TIME ZONE '${ZONA}' AS date))`;
 // Primer instante del mes actual en Honduras (SQL)
 const INICIO_MES = `(date_trunc('month', now() AT TIME ZONE '${ZONA}') AT TIME ZONE '${ZONA}')`;
 
@@ -108,6 +111,9 @@ export interface ResultadoArchivo {
   documento?: DocumentoVista;
 }
 
+/** Resultado de guardar un archivo. REPETIDO: ya estaba en el departamento, y cuál es */
+type Guardado = { estado: 'SUBIDO'; documento: DocumentoVista } | { estado: 'REPETIDO'; documentoId: string };
+
 /** Resultado de editar: el documento y por qué se editó (para la auditoría) */
 export interface EdicionHecha {
   documento: DocumentoVista;
@@ -153,12 +159,7 @@ export class DocumentosService {
       throw new BadRequestException('Solo se aceptan PDF, PNG, JPEG o Excel (.xlsx, .xls) sin macros');
     }
 
-    // 3. Duplicado dentro del mismo departamento (no se revela si está en otro)
-    const sha256 = createHash('sha256').update(archivo.buffer).digest('hex');
-    if (await this.documentos.existsBy({ sha256, departamentoId: dto.departamentoId, eliminadoEn: IsNull() })) {
-      throw new ConflictException('Este archivo ya está en el departamento');
-    }
-
+    // 3. El submódulo y sus datos
     const tipoDoc = await this.tipoPorCodigo(dto.tipo ?? 'OTR');
     // solo se sube a un submódulo que la persona tiene asignado en ese departamento
     await this.acceso.exigirTipo(usuario, dto.departamentoId, tipoDoc.id);
@@ -182,113 +183,101 @@ export class DocumentosService {
     //    lo de los demás espera a que el jefe lo revise
     const autoAprobado = await this.acceso.puedeAprobar(usuario, dto.departamentoId);
 
-    // 5. Guardar: fila + archivo, todo o nada
+    // 5. Guardar (o avisar que ya está en el departamento)
+    const r = await this.guardar(archivo.buffer, nombreArchivo(archivo.originalname), tipo, true, {
+      tipoDocumentoId: tipoDoc.id,
+      departamentoId: dto.departamentoId,
+      carpetaId: dto.carpetaId ?? null,
+      subidoPor: usuario.correo,
+      numeroDocumento: dto.numeroDocumento ?? null,
+      rtn: dto.rtn ?? null,
+      nombreTercero: dto.nombre ?? null,
+      fechaDocumento: dto.fechaDocumento ?? null,
+      codigoCliente: dto.codigoCliente ?? null,
+      vendedor: dto.vendedor ?? null,
+      tipoVenta: dto.tipoVenta?.toUpperCase() ?? null,
+      ordenCompra: dto.ordenCompra ?? null,
+      datos,
+      estadoAprobacion: autoAprobado ? 'APROBADO' : 'PENDIENTE',
+      revisadoPor: autoAprobado ? usuario.id : null,
+      revisadoEn: autoAprobado ? new Date() : null,
+    });
+    if (r.estado === 'REPETIDO') throw new ConflictException('Este archivo ya está en el departamento');
+    return r.documento;
+  }
+
+  /**
+   * Lo común de toda entrada (a mano, impresora, SAP): duplicado, fila + archivo, todo o nada.
+   * Los permisos y el estado de aprobación los decide quien llama.
+   * @param leer true = pasa por la lectura automática (los Excel nunca)
+   */
+  private async guardar(
+    contenido: Buffer,
+    nombre: string,
+    tipo: { mime: string; ext: string },
+    leer: boolean,
+    datos: Partial<Documento> & Pick<Documento, 'tipoDocumentoId' | 'departamentoId' | 'subidoPor'>,
+  ): Promise<Guardado> {
+    const { departamentoId } = datos;
+    // Duplicado dentro del mismo departamento (no se revela si está en otro)
+    const sha256 = createHash('sha256').update(contenido).digest('hex');
+    const buscarRepetido = () =>
+      this.documentos.findOne({ select: { id: true }, where: { sha256, departamentoId, eliminadoEn: IsNull() } });
+    const repetido = await buscarRepetido();
+    if (repetido) return { estado: 'REPETIDO', documentoId: repetido.id };
+
     const id = randomUUID();
     const hoy = new Date();
     // Separado por departamento (su id, que nunca cambia): permite permisos, respaldos y
     // retención por departamento en S3. Renombrar o mover carpetas NO cambia la clave.
-    const clave = `DOC/${dto.departamentoId}/${hoy.getFullYear()}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${id}.${tipo.ext}`;
+    const clave = `DOC/${departamentoId}/${hoy.getFullYear()}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${id}.${tipo.ext}`;
     const esExcel = tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS;
-
-    await this.dataSource.transaction(async (tx) => {
-      await tx.insert(Documento, {
-        id,
-        tipoDocumentoId: tipoDoc.id,
-        departamentoId: dto.departamentoId,
-        carpetaId: dto.carpetaId ?? null,
-        objectKey: clave,
-        nombreOriginal: nombreArchivo(archivo.originalname).slice(0, 255),
-        mimeType: tipo.mime,
-        tamanoBytes: archivo.size,
-        sha256,
-        subidoPor: usuario.correo,
-        numeroDocumento: dto.numeroDocumento ?? null,
-        rtn: dto.rtn ?? null,
-        nombreTercero: dto.nombre ?? null,
-        fechaDocumento: dto.fechaDocumento ?? null,
-        codigoCliente: dto.codigoCliente ?? null,
-        vendedor: dto.vendedor ?? null,
-        tipoVenta: dto.tipoVenta?.toUpperCase() ?? null,
-        ordenCompra: dto.ordenCompra ?? null,
-        datos,
-        // Excel ya trae sus datos; PDF e imágenes esperan la lectura automática (B7)
-        estadoLectura: esExcel ? 'NO_APLICA' : 'PENDIENTE',
-        estadoAprobacion: autoAprobado ? 'APROBADO' : 'PENDIENTE',
-        revisadoPor: autoAprobado ? usuario.id : null,
-        revisadoEn: autoAprobado ? hoy : null,
+    try {
+      await this.dataSource.transaction(async (tx) => {
+        await tx.insert(Documento, {
+          ...datos,
+          id,
+          objectKey: clave,
+          nombreOriginal: nombre.slice(0, 255),
+          mimeType: tipo.mime,
+          tamanoBytes: contenido.length,
+          sha256,
+          estadoLectura: leer && !esExcel ? 'PENDIENTE' : 'NO_APLICA',
+        });
+        await this.storage.subir(clave, contenido, tipo.mime);
       });
-      await this.storage.subir(clave, archivo.buffer, tipo.mime);
-    });
-
-    return this.vista(id);
-  }
-
-  // ---------- Escaneos (impresoras) ----------
-
-  /**
-   * Un escaneo que dejó una impresora en su carpeta (lo llama el importador, no una persona).
-   * Entra SIEMPRE por aprobar, como "Otro", en el departamento y carpeta de esa impresora:
-   * el jefe (o quien tiene "Aprobar") lo revisa en Aprobaciones; la lectura sugiere el tipo.
-   * Mismas reglas de contenido que la subida normal: solo PDF/imagen reales, sin repetidos.
-   */
-  async importarEscaneo(
-    contenido: Buffer,
-    nombreArchivo: string,
-    destino: { departamentoId: string; carpetaId: string | null; origen: string },
-  ): Promise<{ estado: 'SUBIDO'; documento: DocumentoVista } | { estado: 'REPETIDO' | 'NO_PERMITIDO' }> {
-    // el departamento y la carpeta pueden haber cambiado desde que se configuró la impresora
-    const departamento = await this.dataSource
-      .getRepository(Departamento)
-      .findOneBy({ id: destino.departamentoId, activo: true });
-    if (!departamento) return { estado: 'NO_PERMITIDO' };
-    const carpeta = destino.carpetaId
-      ? await this.carpetas.findOneBy({ id: destino.carpetaId, departamentoId: destino.departamentoId, eliminadoEn: IsNull() })
-      : null;
-
-    // por su CONTENIDO: una impresora solo manda PDF o imágenes (nada de Excel ni otros)
-    const tipo = detectarTipoDocumento(contenido);
-    if (!tipo || tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS) return { estado: 'NO_PERMITIDO' };
-
-    const sha256 = createHash('sha256').update(contenido).digest('hex');
-    if (await this.documentos.existsBy({ sha256, departamentoId: destino.departamentoId, eliminadoEn: IsNull() })) {
-      return { estado: 'REPETIDO' };
+    } catch (e) {
+      // otra persona subió el mismo archivo en ese instante: el índice único solo deja pasar uno
+      const otro = esDuplicado(e, UQ_DOCUMENTO_ARCHIVO) ? await buscarRepetido() : null;
+      if (otro) return { estado: 'REPETIDO', documentoId: otro.id };
+      throw e;
     }
-
-    const otro = await this.tipoPorCodigo('OTR');
-    const id = randomUUID();
-    const hoy = new Date();
-    const clave = `DOC/${destino.departamentoId}/${hoy.getFullYear()}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${id}.${tipo.ext}`;
-    await this.dataSource.transaction(async (tx) => {
-      await tx.insert(Documento, {
-        id,
-        tipoDocumentoId: otro.id,
-        departamentoId: destino.departamentoId,
-        // si la carpeta configurada ya no existe, a la raíz (mejor que perder el escaneo)
-        carpetaId: carpeta?.id ?? null,
-        objectKey: clave,
-        nombreOriginal: nombreArchivo.slice(0, 255),
-        mimeType: tipo.mime,
-        tamanoBytes: contenido.length,
-        sha256,
-        subidoPor: `escaner:${destino.origen}`,
-        datos: {},
-        estadoLectura: 'PENDIENTE', // la cola lo lee y sugiere el tipo ("Por clasificar")
-        estadoAprobacion: 'PENDIENTE', // siempre lo revisa una persona
-      });
-      await this.storage.subir(clave, contenido, tipo.mime);
-    });
     return { estado: 'SUBIDO', documento: await this.vista(id) };
   }
 
-    /**
+  // ---------- Importar (impresoras y SAP) ----------
+
+  /**
+   * Un escaneo que dejó una impresora en su carpeta (lo llama el importador, no una persona).
+   * Entra como "Otro"; la lectura sugiere el tipo ("Por clasificar"). Solo PDF o imágenes: nada de Excel.
+   */
+  importarEscaneo(
+    contenido: Buffer,
+    nombre: string,
+    destino: { departamentoId: string; carpetaId: string | null; origen: string },
+  ): Promise<Guardado | { estado: 'NO_PERMITIDO' }> {
+    const opciones = { tipoCodigo: 'OTR', leer: true, aceptaExcel: false };
+    return this.importar(contenido, nombre, destino, opciones, { subidoPor: `escaner:${destino.origen}` });
+  }
+
+  /**
    * Un adjunto que vino de SAP (lo llama el conector SAP, no una persona).
-   * Igual que un escaneo: entra POR APROBAR en el departamento configurado, pero con el submódulo
-   * configurado (Facturas Proveedores) y acepta también Excel. El No. SAP queda en "subido por"
+   * Entra con el submódulo elegido y acepta también Excel. El No. SAP queda en "subido por"
    * ("sap:10001223"), así se encuentra buscando ese número.
    */
-  async importarDeSap(
+  importarDeSap(
     contenido: Buffer,
-    nombreArchivo: string,
+    nombre: string,
     destino: {
       departamentoId: string;
       carpetaId: string | null;
@@ -298,58 +287,48 @@ export class DocumentosService {
       campos?: { numeroDocumento: string | null; nombreTercero: string | null }; // de SAP, para poder buscarlo
       origen: Record<string, unknown>; // los datos de SAP: se muestran en el detalle
     },
-  ): Promise<
-    | { estado: 'SUBIDO'; documento: DocumentoVista }
-    | { estado: 'REPETIDO'; documentoId: string } // ya estaba: se devuelve cuál es, para el enlace
-    | { estado: 'NO_PERMITIDO' }
-  > {
+  ): Promise<Guardado | { estado: 'NO_PERMITIDO' }> {
+    const opciones = { tipoCodigo: destino.tipoCodigo, leer: destino.leer, aceptaExcel: true };
+    return this.importar(contenido, nombre, destino, opciones, {
+      subidoPor: `sap:${destino.docNum}`,
+      numeroDocumento: destino.campos?.numeroDocumento?.slice(0, 50) ?? null,
+      nombreTercero: destino.campos?.nombreTercero?.slice(0, 150) ?? null,
+      origen: destino.origen,
+    });
+  }
+
+  /** Lo que entra sin una persona: SIEMPRE queda por aprobar (lo revisa el jefe o quien tiene "Aprobar") */
+  private async importar(
+    contenido: Buffer,
+    nombre: string,
+    destino: { departamentoId: string; carpetaId: string | null },
+    opciones: { tipoCodigo: string; leer: boolean; aceptaExcel: boolean },
+    datos: Partial<Documento> & Pick<Documento, 'subidoPor'>,
+  ): Promise<Guardado | { estado: 'NO_PERMITIDO' }> {
+    const { departamentoId, carpetaId } = destino;
+    // el departamento y la carpeta pueden haber cambiado desde que se configuró el destino
     const departamento = await this.dataSource
       .getRepository(Departamento)
-      .findOneBy({ id: destino.departamentoId, activo: true });
+      .findOneBy({ id: departamentoId, activo: true });
     if (!departamento) return { estado: 'NO_PERMITIDO' };
-    const carpeta = destino.carpetaId
-      ? await this.carpetas.findOneBy({ id: destino.carpetaId, departamentoId: destino.departamentoId, eliminadoEn: IsNull() })
+    const carpeta = carpetaId
+      ? await this.carpetas.findOneBy({ id: carpetaId, departamentoId, eliminadoEn: IsNull() })
       : null;
 
-    // por su CONTENIDO (no por el nombre): PDF, imagen o Excel sin macros
+    // por su CONTENIDO, no por el nombre
     const tipo = detectarTipoDocumento(contenido);
-    if (!tipo) return { estado: 'NO_PERMITIDO' };
-
-    const sha256 = createHash('sha256').update(contenido).digest('hex');
-    const existente = await this.documentos.findOne({
-      select: { id: true },
-      where: { sha256, departamentoId: destino.departamentoId, eliminadoEn: IsNull() },
+    if (!tipo || (!opciones.aceptaExcel && (tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS))) {
+      return { estado: 'NO_PERMITIDO' };
+    }
+    return this.guardar(contenido, nombre, tipo, opciones.leer, {
+      ...datos,
+      tipoDocumentoId: (await this.tipoPorCodigo(opciones.tipoCodigo)).id,
+      departamentoId,
+      // si la carpeta configurada ya no existe, a la raíz (mejor que perder el archivo)
+      carpetaId: carpeta?.id ?? null,
+      datos: {},
+      estadoAprobacion: 'PENDIENTE',
     });
-    if (existente) return { estado: 'REPETIDO', documentoId: existente.id };
-
-    const tipoDoc = await this.tipoPorCodigo(destino.tipoCodigo);
-    const id = randomUUID();
-    const esExcel = tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS;
-    const hoy = new Date();
-    const clave = `DOC/${destino.departamentoId}/${hoy.getFullYear()}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${id}.${tipo.ext}`;
-    await this.dataSource.transaction(async (tx) => {
-      await tx.insert(Documento, {
-        id,
-        tipoDocumentoId: tipoDoc.id,
-        departamentoId: destino.departamentoId,
-        carpetaId: carpeta?.id ?? null,
-        objectKey: clave,
-        nombreOriginal: nombreArchivo.slice(0, 255),
-        mimeType: tipo.mime,
-        tamanoBytes: contenido.length,
-        sha256,
-        subidoPor: `sap:${destino.docNum}`,
-        numeroDocumento: destino.campos?.numeroDocumento?.slice(0, 50) ?? null,
-        nombreTercero: destino.campos?.nombreTercero?.slice(0, 150) ?? null,
-        datos: {},
-        origen: destino.origen as Documento['origen'],
-        // facturas de cliente: la lectura llena número, cliente, vendedor...; lo demás usa solo los datos de SAP
-        estadoLectura: destino.leer && !esExcel ? 'PENDIENTE' : 'NO_APLICA',
-        estadoAprobacion: 'PENDIENTE', // siempre lo revisa una persona
-      });
-      await this.storage.subir(clave, contenido, tipo.mime);
-    });
-    return { estado: 'SUBIDO', documento: await this.vista(id) };
   }
 
   // ---------- Carga masiva ----------
@@ -418,7 +397,7 @@ export class DocumentosService {
   async buscar(filtros: BuscarDocumentosDto, usuario: UsuarioSesion) {
     const { q, departamentoId, formato, tipo, excluirTipo, modulo, desde, hasta, pagina, porPagina } = filtros;
 
-    // Fechas: desde el inicio del sistema hasta hoy (el navegador se puede saltar, el backend no)
+    // Fechas: desde FECHA_INICIO hasta hoy (el navegador se puede saltar, el backend no)
     const hoy = hoyHonduras();
     for (const fecha of [desde, hasta]) {
       if (fecha && (fecha < FECHA_INICIO || fecha > hoy)) {
@@ -500,8 +479,8 @@ export class DocumentosService {
     if (excluirTipo) consulta.andWhere('t.codigo <> :excluirTipo', { excluirTipo });
     if (modulo) consulta.andWhere('t.moduloId = :modulo', { modulo }); // todos los submódulos del módulo
     if (filtros.tipoVenta) consulta.andWhere('d.tipoVenta = :tipoVenta', { tipoVenta: filtros.tipoVenta.toUpperCase() });
-    if (desde) consulta.andWhere('d.subidoEn >= :desde', { desde: `${desde}T00:00:00-06:00` });
-    if (hasta) consulta.andWhere('d.subidoEn <= :hasta', { hasta: `${hasta}T23:59:59.999-06:00` });
+    if (desde) consulta.andWhere(`${FECHA_FILTRO} >= :desde`, { desde });
+    if (hasta) consulta.andWhere(`${FECHA_FILTRO} <= :hasta`, { hasta });
 
     return this.paginar(consulta, pagina, porPagina);
   }
@@ -837,7 +816,14 @@ export class DocumentosService {
       const carpeta = await this.carpetas.findOneBy({ id: documento.carpetaId });
       if (carpeta?.eliminadoEn) throw new ConflictException('Primero restaure su carpeta');
     }
-    await this.documentos.update({ id }, { eliminadoEn: null, eliminadoPor: null });
+    try {
+      await this.documentos.update({ id }, { eliminadoEn: null, eliminadoPor: null });
+    } catch (e) {
+      if (esDuplicado(e, UQ_DOCUMENTO_ARCHIVO)) {
+        throw new ConflictException('Este archivo ya está en el departamento: lo volvieron a subir');
+      }
+      throw e;
+    }
     return documento;
   }
 

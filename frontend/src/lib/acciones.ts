@@ -37,6 +37,10 @@ export const ETIQUETA_ACCION: Record<Accion, string> = {
     DOCUMENTO_CLASIFICADO: 'Clasificó un documento',
     ESCANER_CONFIGURADO: 'Configuró una impresora',
     SAP_CONFIGURADO: 'Configuró la conexión con SAP',
+    MODULO_CREADO: 'Creó un módulo',
+    MODULO_ACTUALIZADO: 'Cambió un módulo',
+    SUBMODULO_CREADO: 'Creó un submódulo',
+    SUBMODULO_ACTUALIZADO: 'Cambió un submódulo',
 };
 
 // fondos claros con texto oscuro: se leen bien y se distinguen tambien por el texto
@@ -69,7 +73,7 @@ export const ACCIONES = Object.keys(ETIQUETA_ACCION) as Accion[];
 // Detalle de un registro: a dónde lleva y qué se hizo
 // ------------------------------------------------------------
 
-/** Nombres de los campos de un documento, como se ven en pantalla */
+/** Nombres de los campos que se cambian, como se ven en pantalla */
 const CAMPOS: Record<string, string> = {
     tipo: 'tipo',
     numeroDocumento: 'número',
@@ -80,6 +84,11 @@ const CAMPOS: Record<string, string> = {
     vendedor: 'vendedor',
     tipoVenta: 'tipo de venta',
     ordenCompra: 'orden de compra',
+    activo: 'activo/inactivo',
+    orden: 'orden',
+    moduloId: 'módulo',
+    campos: 'campos propios',
+    pistas: 'palabras clave',
 };
 
 const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
@@ -120,7 +129,7 @@ export function detalleDe(r: RegistroAuditoria): string[] {
     if (motivo) lineas.push(`Motivo: “${motivo}”`);
     if (d.cambios && typeof d.cambios === 'object') {
         const campos = Object.keys(d.cambios as Record<string, unknown>)
-            .map((c) => CAMPOS[c])
+            .map((c) => (c === 'nombre' && r.entidad !== 'documento' ? 'nombre' : CAMPOS[c]))
             .filter(Boolean);
         if (campos.length > 0) lineas.push(`Cambió: ${campos.join(', ')}`);
     }

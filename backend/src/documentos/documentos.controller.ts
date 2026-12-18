@@ -217,7 +217,7 @@ export class DocumentosController {
   @ApiOperation({
     summary: 'Buscar en mis departamentos',
     description:
-      'q = número, RTN (14 dígitos) o parte del nombre del archivo. Filtros: formato (pdf, imagen, excel), tipo, fechas de subida desde 2026-01-01 hasta hoy.',
+      'q = número, RTN (14 dígitos) o parte del nombre del archivo. Filtros: formato (pdf, imagen, excel), tipo, fecha del documento (o de subida, si no tiene) desde 2021-01-01 hasta hoy.',
   })
   @ApiOkResponse({ description: 'Página de resultados' })
   @ApiBadRequestResponse({ description: 'Filtro inválido o fecha fuera de rango' })

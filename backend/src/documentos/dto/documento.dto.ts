@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { EsFecha } from '../../comun/es-fecha';
 import { type Formato, NOMBRES_FORMATO } from '../tipos-archivo';
 
 // '' (campo vacio del formulario) = no enviado
@@ -14,7 +15,6 @@ const soloDigitos = ({ value }: { value: unknown }) => {
   const l = limpiar({ value });
   return typeof l === 'string' ? l.replace(/[\s-]/g, '') : l;
 };
-const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 // campos propios del submódulo: en un formulario con archivo llegan como texto JSON
 const MAX_JSON = 5_000;
 const objetoJson = ({ value }: { value: unknown }) => {
@@ -58,7 +58,7 @@ class DatosDocumento {
   @ApiPropertyOptional({ example: '2026-11-02', description: 'Fecha que trae el documento' })
   @IsOptional()
   @Transform(limpiar)
-  @Matches(FECHA, { message: 'fechaDocumento debe tener formato AAAA-MM-DD' })
+  @EsFecha()
   fechaDocumento?: string;
 
   @ApiPropertyOptional({ example: '0000000000001', description: 'Código del cliente' })
@@ -255,14 +255,14 @@ export class BuscarDocumentosDto extends Paginacion {
   @Min(1)
   modulo?: number;
 
-  @ApiPropertyOptional({ example: '2026-01-01', description: 'Fecha de subida, desde 2026-01-01' })
+  @ApiPropertyOptional({ example: '2021-01-01', description: 'Fecha del documento (o de subida, si no tiene), desde 2021-01-01' })
   @IsOptional()
-  @Matches(FECHA, { message: 'desde debe tener formato AAAA-MM-DD' })
+  @EsFecha()
   desde?: string;
 
-  @ApiPropertyOptional({ example: '2026-12-31', description: 'Fecha de subida, hasta hoy' })
+  @ApiPropertyOptional({ example: '2026-12-31', description: 'Fecha del documento (o de subida, si no tiene), hasta hoy' })
   @IsOptional()
-  @Matches(FECHA, { message: 'hasta debe tener formato AAAA-MM-DD' })
+  @EsFecha()
   hasta?: string;
 }
 

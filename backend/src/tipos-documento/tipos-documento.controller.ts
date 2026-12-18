@@ -18,6 +18,8 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { AuditoriaService } from '../auditoria/auditoria.service';
+import { Contexto, type ContextoPeticion } from '../auditoria/contexto-peticion.decorator';
 import { Roles } from '../auth/roles.decorator';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { UsuarioActual } from '../auth/usuario-actual.decorator';
@@ -30,7 +32,10 @@ import { TiposDocumentoService } from './tipos-documento.service';
 @ApiTags('Tipos de documento')
 @Controller('tipos-documento')
 export class TiposDocumentoController {
-  constructor(private readonly servicio: TiposDocumentoService) {}
+  constructor(
+    private readonly servicio: TiposDocumentoService,
+    private readonly auditoria: AuditoriaService,
+  ) {}
 
   // las rutas fijas (modulos) van ANTES de las que llevan :id
 
@@ -59,8 +64,15 @@ export class TiposDocumentoController {
   @ApiCreatedResponse({ description: 'Creado' })
   @ApiForbiddenResponse({ description: 'Solo administradores' })
   @ApiConflictResponse({ description: 'Ya existe un módulo con ese nombre' })
-  crearModulo(@Body() dto: CrearModuloDto) {
-    return this.servicio.crearModulo(dto);
+  async crearModulo(@Body() dto: CrearModuloDto, @Contexto() ctx: ContextoPeticion) {
+    const modulo = await this.servicio.crearModulo(dto);
+    await this.auditoria.registrar(ctx, {
+      accion: 'MODULO_CREADO',
+      entidad: 'modulo',
+      entidadId: String(modulo.id),
+      detalle: { nombre: modulo.nombre },
+    });
+    return modulo;
   }
 
   @Patch('modulos/:id')
@@ -70,8 +82,19 @@ export class TiposDocumentoController {
   @ApiForbiddenResponse({ description: 'Solo administradores' })
   @ApiNotFoundResponse({ description: 'No existe' })
   @ApiConflictResponse({ description: 'Ya existe un módulo con ese nombre' })
-  actualizarModulo(@Param('id', ParseIntPipe) id: number, @Body() dto: ActualizarModuloDto) {
-    return this.servicio.actualizarModulo(id, dto);
+  async actualizarModulo(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ActualizarModuloDto,
+    @Contexto() ctx: ContextoPeticion,
+  ) {
+    const modulo = await this.servicio.actualizarModulo(id, dto);
+    await this.auditoria.registrar(ctx, {
+      accion: 'MODULO_ACTUALIZADO',
+      entidad: 'modulo',
+      entidadId: String(id),
+      detalle: { nombre: modulo.nombre, cambios: { ...dto } },
+    });
+    return modulo;
   }
 
   // ---------- Tipos de documento ----------
@@ -91,8 +114,15 @@ export class TiposDocumentoController {
   @ApiCreatedResponse({ description: 'Creado' })
   @ApiForbiddenResponse({ description: 'Solo administradores' })
   @ApiConflictResponse({ description: 'Ya existe ese código' })
-  crear(@Body() datos: CrearTipoDocumentoDto) {
-    return this.servicio.crear(datos);
+  async crear(@Body() datos: CrearTipoDocumentoDto, @Contexto() ctx: ContextoPeticion) {
+    const tipo = await this.servicio.crear(datos);
+    await this.auditoria.registrar(ctx, {
+      accion: 'SUBMODULO_CREADO',
+      entidad: 'submodulo',
+      entidadId: String(tipo.id),
+      detalle: { nombre: tipo.nombre, codigo: tipo.codigo },
+    });
+    return tipo;
   }
 
   @Patch(':id')
@@ -102,8 +132,19 @@ export class TiposDocumentoController {
   @ApiBadRequestResponse({ description: 'Datos inválidos o cuerpo vacío' })
   @ApiForbiddenResponse({ description: 'Solo administradores' })
   @ApiNotFoundResponse({ description: 'No existe' })
-  actualizar(@Param('id', ParseIntPipe) id: number, @Body() datos: ActualizarTipoDocumentoDto) {
-    return this.servicio.actualizar(id, datos);
+  async actualizar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() datos: ActualizarTipoDocumentoDto,
+    @Contexto() ctx: ContextoPeticion,
+  ) {
+    const tipo = await this.servicio.actualizar(id, datos);
+    await this.auditoria.registrar(ctx, {
+      accion: 'SUBMODULO_ACTUALIZADO',
+      entidad: 'submodulo',
+      entidadId: String(id),
+      detalle: { nombre: tipo.nombre, cambios: { ...datos } },
+    });
+    return tipo;
   }
 
   @Put(':id/configuracion')
@@ -118,7 +159,18 @@ export class TiposDocumentoController {
   @ApiBadRequestResponse({ description: 'Datos inválidos o claves repetidas' })
   @ApiForbiddenResponse({ description: 'Solo administradores' })
   @ApiNotFoundResponse({ description: 'No existe' })
-  configurar(@Param('id', ParseIntPipe) id: number, @Body() dto: ConfigurarTipoDto) {
-    return this.servicio.configurar(id, dto);
+  async configurar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ConfigurarTipoDto,
+    @Contexto() ctx: ContextoPeticion,
+  ) {
+    const tipo = await this.servicio.configurar(id, dto);
+    await this.auditoria.registrar(ctx, {
+      accion: 'SUBMODULO_ACTUALIZADO',
+      entidad: 'submodulo',
+      entidadId: String(id),
+      detalle: { nombre: tipo.nombre, cambios: { campos: tipo.campos, pistas: tipo.pistas } },
+    });
+    return tipo;
   }
 }

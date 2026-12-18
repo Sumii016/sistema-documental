@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
+import { EsFecha } from '../../comun/es-fecha';
 import { ACCIONES, type Accion } from '../registro-auditoria.entity';
 
 // Quita espacios; si queda vacío, cuenta como "no enviado"
@@ -37,12 +38,12 @@ export class BuscarAuditoriaDto {
 
   @ApiPropertyOptional({ format: 'date', example: '2026-10-01', description: 'Desde (incluido, hora de Honduras)' })
   @IsOptional()
-  @IsDateString({ strict: true })
+  @EsFecha()
   desde?: string;
 
   @ApiPropertyOptional({ format: 'date', example: '2026-10-31', description: 'Hasta (incluido, hora de Honduras)' })
   @IsOptional()
-  @IsDateString({ strict: true })
+  @EsFecha()
   hasta?: string;
 
   @ApiPropertyOptional({ minimum: 1, default: 1 })

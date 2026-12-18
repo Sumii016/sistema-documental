@@ -1,7 +1,7 @@
 import type { EstadoAprobacion, EstadoLectura, EstadoSolicitud } from "@/tipos";
 
-// el sistema empezo en el 2026: los filtros de fecha no van antes (ni despues de hoy)
-export const FECHA_INICIO = '2026-01-01';
+// "Datos históricos" empieza en 2021: los filtros de fecha no van antes (ni despues de hoy)
+export const FECHA_INICIO = '2021-01-01';
 export const hoy = () => new Date().toLocaleDateString('en-CA'); // 'AAAA-MM-DD' en hora local
 
 export const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -10,6 +10,16 @@ export const VISIBLES = ['application/pdf', 'image/png', 'image/jpeg']; // se pu
 export const ACEPTADOS = [...VISIBLES, MIME_XLSX, MIME_XLS];
 export const EXTENSIONES_ACEPTADAS = '.pdf,.png,.jpg,.jpeg,.xlsx,.xls';
 export const MAX_MB = 20;
+
+/** Archivos por petición en la carga masiva (el backend acepta hasta 10) */
+const POR_LOTE = 10;
+
+/** Los primeros de la cola que caben en una petición: hasta 10 y MAX_MB en total (Caddy corta en 25 MB) */
+export function tomarLote<T extends { archivo: { size: number } }>(cola: T[]): T[] {
+    let bytes = 0;
+    const corte = cola.findIndex((f, i) => i === POR_LOTE || ((bytes += f.archivo.size) > MAX_MB * 1024 * 1024 && i > 0));
+    return corte === -1 ? cola : cola.slice(0, corte);
+}
 
 export const esExcel = (mime: string) => mime === MIME_XLSX || mime === MIME_XLS;
 

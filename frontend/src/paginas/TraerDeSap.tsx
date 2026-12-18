@@ -41,7 +41,7 @@ interface Resultado {
   facturas: Factura[];
 }
 
-/** "Consultar": lo que ya está en el sistema (id null = en un departamento ajeno) */
+/** "Consultar": lo que ya está en el sistema (id null = no lo puede ver) */
 interface Consulta {
   buscado: string;
   documentos: {
@@ -367,7 +367,7 @@ function ResultadoConsulta({ consulta }: { consulta: Consulta }) {
       {ajenos > 0 && (
         <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
           <Lock className="size-3.5" aria-hidden="true" />
-          {ajenos === 1 ? 'Hay 1 archivo' : `Hay ${ajenos} archivos`} en un departamento al que no tienes acceso.
+          {ajenos === 1 ? 'Hay 1 archivo' : `Hay ${ajenos} archivos`} que no tienes permiso de ver.
         </p>
       )}
     </div>

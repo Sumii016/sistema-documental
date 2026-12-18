@@ -155,7 +155,7 @@ export default function Facturas() {
               </div>
             )}
             <div className="grid gap-2">
-              <Label htmlFor="f-desde">Subidas desde</Label>
+              <Label htmlFor="f-desde">Fecha desde</Label>
               <Input
                 id="f-desde"
                 type="date"

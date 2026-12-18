@@ -1,4 +1,7 @@
 import { createInterface } from 'node:readline/promises';
+import { Redis } from 'ioredis';
+import { SesionesService } from '../auth/sesiones.service';
+import { configuracion } from '../config/configuracion';
 import fuenteDatos from '../database/data-source';
 import {
   cifrarContrasena,
@@ -27,6 +30,8 @@ async function principal() {
   if (!contrasenaValida(contrasena)) throw new Error(MENSAJE_CONTRASENA);
 
   const hash = await cifrarContrasena(contrasena);
+  // se lee antes de cambiar nada: si falta un secreto, se detiene aquí
+  const { host, puerto: port, password } = configuracion().redis;
 
   await fuenteDatos.initialize();
   try {
@@ -39,6 +44,20 @@ async function principal() {
         ? `✅ Contraseña actualizada para ${correo}`
         : `⚠️ No existe un usuario con ${correo}`,
     );
+    if (!filas.length) return;
+
+    // igual que en la API: quien usaba la contraseña anterior queda fuera
+    const redis = new Redis({ host, port, password, maxRetriesPerRequest: 3 });
+    try {
+      await new SesionesService(redis).cerrarTodas(filas[0].id);
+    } catch (error) {
+      throw new Error(
+        `La contraseña SÍ se cambió, pero sus sesiones siguen abiertas (${(error as Error).message}). Revisa Redis y repite el comando.`,
+        { cause: error },
+      );
+    } finally {
+      redis.disconnect();
+    }
   } finally {
     await fuenteDatos.destroy();
   }

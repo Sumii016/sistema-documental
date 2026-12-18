@@ -60,6 +60,9 @@ export class ImportadorEscaneosService implements OnApplicationBootstrap, OnModu
           this.log.error(`Falla revisando la impresora ${fuente.id}: ${e.name}`),
         );
       }
+    } catch (e) {
+      // sin esto, una falla de la base de datos cerraría la API (promesa sin atender)
+      this.log.error(`Falla revisando los escaneos: ${(e as Error).name}`);
     } finally {
       this.ocupado = false;
     }
@@ -81,44 +84,49 @@ export class ImportadorEscaneosService implements OnApplicationBootstrap, OnModu
     const ahora = Date.now();
     for (const e of entradas) {
       if (recibidos >= MAX_POR_VUELTA) break;
-      if (!e.isFile()) continue; // ni carpetas ni accesos directos
-      const ruta = join(carpeta, e.name);
-      const ext = extname(e.name).toLowerCase();
-      const info = await stat(ruta).catch(() => null);
-      if (!info || ahora - info.mtimeMs < QUIETO_MS) continue; // todavía se está escribiendo
+      try {
+        if (!e.isFile()) continue; // ni carpetas ni accesos directos
+        const ruta = join(carpeta, e.name);
+        const ext = extname(e.name).toLowerCase();
+        const info = await stat(ruta).catch(() => null);
+        if (!info || ahora - info.mtimeMs < QUIETO_MS) continue; // todavía se está escribiendo
 
-      if (!EXTENSIONES.has(ext) || info.size === 0 || info.size > MAX_BYTES) {
-        await this.apartar(carpeta, ruta, RECHAZADOS);
-        continue;
-      }
+        if (!EXTENSIONES.has(ext) || info.size === 0 || info.size > MAX_BYTES) {
+          await this.apartar(carpeta, ruta, RECHAZADOS);
+          continue;
+        }
 
-      const contenido = await readFile(ruta);
-      const r = await this.documentos.importarEscaneo(contenido, e.name, {
-        departamentoId: fuente.departamentoId,
-        carpetaId: fuente.carpetaId,
-        origen: fuente.subcarpeta,
-      });
+        const contenido = await readFile(ruta);
+        const r = await this.documentos.importarEscaneo(contenido, e.name, {
+          departamentoId: fuente.departamentoId,
+          carpetaId: fuente.carpetaId,
+          origen: fuente.subcarpeta,
+        });
 
-      if (r.estado === 'SUBIDO') {
-        await this.auditoria.registrar(
-          { usuario: `escaner:${fuente.subcarpeta}`, ip: null, idPeticion: null },
-          {
-            accion: 'DOCUMENTO_SUBIDO',
-            entidad: 'documento',
-            entidadId: r.documento.id,
-            detalle: {
-              nombre: r.documento.nombreOriginal,
-              departamento: r.documento.departamento,
-              aprobacion: r.documento.estadoAprobacion,
-              escaner: fuente.nombre,
+        if (r.estado === 'SUBIDO') {
+          await this.auditoria.registrar(
+            { usuario: `escaner:${fuente.subcarpeta}`, ip: null, idPeticion: null },
+            {
+              accion: 'DOCUMENTO_SUBIDO',
+              entidad: 'documento',
+              entidadId: r.documento.id,
+              detalle: {
+                nombre: r.documento.nombreOriginal,
+                departamento: r.documento.departamento,
+                aprobacion: r.documento.estadoAprobacion,
+                escaner: fuente.nombre,
+              },
             },
-          },
-        );
-        await unlink(ruta); // ya está guardado en el SGD
-        await this.fuentes.update({ id: fuente.id }, { ultimoRecibidoEn: new Date() });
-        recibidos++;
-      } else {
-        await this.apartar(carpeta, ruta, r.estado === 'REPETIDO' ? REPETIDOS : RECHAZADOS);
+          );
+          await unlink(ruta); // ya está guardado en el SGD
+          await this.fuentes.update({ id: fuente.id }, { ultimoRecibidoEn: new Date() });
+          recibidos++;
+        } else {
+          await this.apartar(carpeta, ruta, r.estado === 'REPETIDO' ? REPETIDOS : RECHAZADOS);
+        }
+      } catch (err) {
+        // un archivo con problema no detiene a los demás: se intenta otra vez en la próxima vuelta
+        this.log.error(`No se pudo importar un escaneo de la impresora ${fuente.id}: ${(err as Error).name}`);
       }
     }
     if (recibidos > 0) this.log.log(`Impresora ${fuente.id}: ${recibidos} escaneo(s) recibidos`);

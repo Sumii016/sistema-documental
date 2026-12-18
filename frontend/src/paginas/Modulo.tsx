@@ -261,7 +261,7 @@ function VistaModulo({ moduloId, codigo }: { moduloId: number | null; codigo: st
               </div>
             )}
             <div className="grid gap-2">
-              <Label htmlFor="m-desde">Subidos desde</Label>
+              <Label htmlFor="m-desde">Fecha desde</Label>
               <Input id="m-desde" type="date" min={FECHA_INICIO} max={borrador.hasta || hoy()} value={borrador.desde} onChange={(e) => cambiar('desde', e.target.value)} />
             </div>
             <div className="grid gap-2">

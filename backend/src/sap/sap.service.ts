@@ -1,9 +1,13 @@
-import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditoriaService } from '../auditoria/auditoria.service';
+import type { ContextoPeticion } from '../auditoria/contexto-peticion.decorator';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { AccesoService } from '../departamentos/acceso.service';
+import { Departamento } from '../departamentos/departamento.entity';
+import { Documento } from '../documentos/documentos.entity';
 import { DocumentosService } from '../documentos/documentos.service';
+import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
 import { archivoDeFila, docNumDeFila, type FilaSap, SapClienteService } from './sap-cliente.service';
 
 export interface ResultadoAdjunto {
@@ -41,7 +45,7 @@ function comoNoSap(t: string): number | null {
   return n >= 1 && n <= 2_000_000_000 ? n : null;
 }
 
-/** "Consultar": un documento que ya está en el sistema (null = en un departamento ajeno) */
+/** "Consultar": un documento que ya está en el sistema (null = la persona no lo puede ver) */
 export interface DocumentoEnSistema {
   id: string | null;
   archivo: string | null;
@@ -93,6 +97,7 @@ export class SapService {
   async traer(
     pedido: { buscar: string; departamentoId: string; tipo: string },
     usuario: UsuarioSesion,
+    ctx: ContextoPeticion,
   ): Promise<{ existe: boolean; facturas: FacturaTraida[] }> {
     const { departamentoId } = pedido;
     const buscado = textoBuscado(pedido.buscar);
@@ -101,6 +106,10 @@ export class SapService {
     // 1. Puede subir a ese departamento y usar ese submódulo (lo mismo que al subir a mano)
     await this.acceso.exigir(usuario, departamentoId, 'subir');
     await this.acceso.exigirNoHistorico(departamentoId);
+    // antes de ir a SAP: si no, el adjunto quedaría anotado como RECHAZADO y nunca se volvería a traer
+    if (!(await this.dataSource.getRepository(Departamento).existsBy({ id: departamentoId, activo: true }))) {
+      throw new NotFoundException('No encontrado');
+    }
     const [tipo] = (await this.dataSource.query(
       `SELECT id, codigo, nombre FROM tipos_documento WHERE codigo = $1 AND activo`,
       [pedido.tipo],
@@ -161,7 +170,7 @@ export class SapService {
 
     // 4. Carpeta SAP › año › mes (se crea si no existe), solo si hay algo nuevo que guardar
     const hayNuevos = pendientes.some((p) => p.contenido);
-    const carpetaId = hayNuevos ? await this.carpetaDelMes(departamentoId, usuario) : null;
+    const carpetaId = hayNuevos ? await this.carpetaDelMes(departamentoId, usuario, ctx) : null;
 
     // 5. Guardar UNO POR UNO (en orden): dos adjuntos iguales nunca se guardan dos veces
     const consultadoEn = new Date().toISOString();
@@ -209,20 +218,17 @@ export class SapService {
         [i.docNum, i.archivo, estado, documentoId],
       );
       if (r.estado === 'SUBIDO') {
-        await this.auditoria.registrar(
-          { usuario: usuario.correo, ip: null, idPeticion: null },
-          {
-            accion: 'DOCUMENTO_SUBIDO',
-            entidad: 'documento',
-            entidadId: r.documento.id,
-            detalle: {
-              nombre: r.documento.nombreOriginal,
-              departamento: r.documento.departamento,
-              aprobacion: r.documento.estadoAprobacion,
-              sap: i.docNum,
-            },
+        await this.auditoria.registrar(ctx, {
+          accion: 'DOCUMENTO_SUBIDO',
+          entidad: 'documento',
+          entidadId: r.documento.id,
+          detalle: {
+            nombre: r.documento.nombreOriginal,
+            departamento: r.documento.departamento,
+            aprobacion: r.documento.estadoAprobacion,
+            sap: i.docNum,
           },
-        );
+        });
       }
       factura.adjuntos.push({ archivo: i.archivo, estado, documentoId });
     }
@@ -234,19 +240,16 @@ export class SapService {
   /**
    * Busca en el SGD lo que ya se trajo, por No. SAP o por No. de factura del proveedor (no consulta a SAP).
    * Un solo dato: se compara con los dos.
-   * De los departamentos donde la persona no está, solo se dice que existe: no cuál ni dónde.
+   * De lo que la persona no puede ver (departamento, submódulo o sin aprobar), solo se dice que existe.
    */
   async consultar(
     pedido: { buscar: string },
     usuario: UsuarioSesion,
   ): Promise<{ buscado: string; documentos: DocumentoEnSistema[] }> {
     const buscado = textoBuscado(pedido.buscar);
-    const esAdmin = usuario.rol === 'ADMIN';
     const filas = (await this.dataSource.query(
       `SELECT d.id, d.nombre_original, d.estado_aprobacion, d.subido_en, dep.nombre AS departamento,
-              d.origen->>'docNum' AS doc_num, d.origen->'datos'->>'FacturaProveedor' AS factura_proveedor,
-              ($3 OR EXISTS (SELECT 1 FROM usuario_departamentos ud
-                              WHERE ud.usuario_id = $2 AND ud.departamento_id = d.departamento_id)) AS puede_ver
+              d.origen->>'docNum' AS doc_num, d.origen->'datos'->>'FacturaProveedor' AS factura_proveedor
          FROM documentos d
          JOIN departamentos dep ON dep.id = d.departamento_id
         WHERE d.eliminado_en IS NULL
@@ -254,7 +257,7 @@ export class SapService {
                OR d.id IN (SELECT documento_id FROM sap_importados WHERE doc_num::text = $1 AND documento_id IS NOT NULL)
                OR upper(trim(d.origen->'datos'->>'FacturaProveedor')) = upper(trim($1)))
         ORDER BY d.subido_en, d.nombre_original`,
-      [buscado, usuario.id, esAdmin],
+      [buscado],
     )) as {
       id: string;
       doc_num: string | null;
@@ -263,11 +266,13 @@ export class SapService {
       estado_aprobacion: string;
       subido_en: Date;
       departamento: string;
-      puede_ver: boolean;
     }[];
 
     // ruta de carpetas (SAP › 2026 › 12 - Diciembre) de los que sí puede ver
-    const visibles = filas.filter((f) => f.puede_ver).map((f) => f.id);
+    const visibles = await this.idsVisibles(
+      filas.map((f) => f.id),
+      usuario,
+    );
     const rutas = new Map<string, string>();
     if (visibles.length > 0) {
       const r = (await this.dataSource.query(
@@ -288,7 +293,7 @@ export class SapService {
     return {
       buscado,
       documentos: filas.map((f) =>
-        f.puede_ver
+        visibles.includes(f.id)
           ? {
               id: f.id,
               archivo: f.nombre_original,
@@ -313,15 +318,31 @@ export class SapService {
     };
   }
 
+  /** de esos documentos, los que la persona puede abrir: las mismas reglas que al buscar documentos */
+  private async idsVisibles(ids: string[], usuario: UsuarioSesion): Promise<string[]> {
+    const departamentos = await this.acceso.departamentosVisibles(usuario); // null = ADMIN (todos)
+    if (ids.length === 0 || departamentos?.length === 0) return [];
+    const consulta = this.dataSource
+      .getRepository(Documento)
+      .createQueryBuilder('d')
+      .innerJoin(TipoDocumento, 't', 't.id = d.tipoDocumentoId')
+      .select('d.id', 'id')
+      .where('d.id IN (:...ids)', { ids });
+    if (departamentos) consulta.andWhere('d.departamentoId IN (:...departamentos)', { departamentos });
+    this.acceso.filtrarPorTipo(consulta, usuario);
+    this.acceso.filtrarPorAprobacion(consulta, usuario);
+    return (await consulta.getRawMany<{ id: string }>()).map((f) => f.id);
+  }
+
   // ---------- Carpetas SAP › 2026 › 12 - Diciembre ----------
 
   /** la carpeta del mes actual dentro de SAP › año; crea las que falten */
-  private async carpetaDelMes(departamentoId: string, usuario: UsuarioSesion): Promise<string> {
+  private async carpetaDelMes(departamentoId: string, usuario: UsuarioSesion, ctx: ContextoPeticion): Promise<string> {
     const hoy = new Date();
     const mes = `${String(hoy.getMonth() + 1).padStart(2, '0')} - ${MESES[hoy.getMonth()]}`; // "12 - Diciembre": se ordenan bien
-    const sap = await this.carpeta(departamentoId, null, 'SAP', usuario);
-    const anio = await this.carpeta(departamentoId, sap, String(hoy.getFullYear()), usuario);
-    return this.carpeta(departamentoId, anio, mes, usuario);
+    const sap = await this.carpeta(departamentoId, null, 'SAP', usuario, ctx);
+    const anio = await this.carpeta(departamentoId, sap, String(hoy.getFullYear()), usuario, ctx);
+    return this.carpeta(departamentoId, anio, mes, usuario, ctx);
   }
 
   /** busca la carpeta por nombre (sin contar la papelera); si no existe, la crea */
@@ -330,6 +351,7 @@ export class SapService {
     padreId: string | null,
     nombre: string,
     usuario: UsuarioSesion,
+    ctx: ContextoPeticion,
   ): Promise<string> {
     const buscar = async () =>
       ((await this.dataSource.query(
@@ -347,15 +369,12 @@ export class SapService {
         `INSERT INTO carpetas (departamento_id, padre_id, nombre, creado_por) VALUES ($1, $2, $3, $4) RETURNING id`,
         [departamentoId, padreId, nombre, usuario.id],
       )) as { id: string }[];
-      await this.auditoria.registrar(
-        { usuario: usuario.correo, ip: null, idPeticion: null },
-        {
-          accion: 'CARPETA_CREADA',
-          entidad: 'carpeta',
-          entidadId: nueva!.id,
-          detalle: { nombre, departamentoId, origen: 'SAP' },
-        },
-      );
+      await this.auditoria.registrar(ctx, {
+        accion: 'CARPETA_CREADA',
+        entidad: 'carpeta',
+        entidadId: nueva!.id,
+        detalle: { nombre, departamentoId, origen: 'SAP' },
+      });
       return nueva!.id;
     } catch (e) {
       // dos personas trajeron de SAP al mismo tiempo y la otra la creó primero: se usa esa

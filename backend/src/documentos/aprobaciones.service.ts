@@ -8,16 +8,12 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, IsNull, QueryFailedError, Repository } from 'typeorm';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
-import { AccesoService, TIPO_PARA_TODOS } from '../departamentos/acceso.service';
+import { AccesoService, CONDICION_TIPO } from '../departamentos/acceso.service';
 import { Documento } from './documentos.entity';
 import { SolicitudEdicion } from './solicitud-edicion.entity';
 
-/** Lo mínimo que se necesita de una fila de la bandeja para filtrar por submódulo */
-export interface FilaConTipo {
-  departamentoId: string;
-  tipoCodigo: string;
-  tipoDocumentoId: number;
-}
+/** Solo los submódulos que la persona $2 ve en ese departamento (null = ADMIN: todos) */
+const VE_TIPO = `($2::uuid IS NULL OR ${CONDICION_TIPO.replace(':accesoUsuarioId', '$2')})`;
 
 /** Lo que el controlador necesita para la auditoría */
 export interface Revision {
@@ -61,8 +57,10 @@ export class AprobacionesService {
   async pendientes(usuario: UsuarioSesion, departamentoId?: string) {
     const deptos = await this.deptosARevisar(usuario, departamentoId);
     if (deptos !== null && deptos.length === 0) return { documentos: [], solicitudes: [] };
+    // el filtro de submódulos va en el SQL: después del LIMIT se perderían filas que sí le tocan
+    const parametros = [deptos, usuario.rol === 'ADMIN' ? null : usuario.id];
 
-    const documentos: FilaConTipo[] = await this.dataSource.query(
+    const documentos: unknown[] = await this.dataSource.query(
       `SELECT d.id, d.nombre_original AS "nombreOriginal", d.mime_type AS "mimeType",
               t.nombre AS tipo, t.codigo AS "tipoCodigo", d.numero_documento AS "numeroDocumento",
               d.tipo_documento_id AS "tipoDocumentoId",
@@ -77,12 +75,13 @@ export class AprobacionesService {
         WHERE d.eliminado_en IS NULL
           AND d.estado_aprobacion = 'PENDIENTE'
           AND ($1::uuid[] IS NULL OR d.departamento_id = ANY($1::uuid[]))
+          AND ${VE_TIPO}
         ORDER BY d.subido_en
         LIMIT 200`,
-      [deptos],
+      parametros,
     );
 
-    const solicitudes: FilaConTipo[] = await this.dataSource.query(
+    const solicitudes: unknown[] = await this.dataSource.query(
       `SELECT s.id, s.documento_id AS "documentoId", d.nombre_original AS "nombreOriginal",
               t.nombre AS tipo, t.codigo AS "tipoCodigo", d.tipo_documento_id AS "tipoDocumentoId",
               s.departamento_id AS "departamentoId", dep.nombre AS departamento,
@@ -95,22 +94,13 @@ export class AprobacionesService {
          JOIN usuarios u         ON u.id = s.solicitado_por
         WHERE s.estado = 'PENDIENTE'
           AND ($1::uuid[] IS NULL OR s.departamento_id = ANY($1::uuid[]))
+          AND ${VE_TIPO}
         ORDER BY s.creado_en
         LIMIT 200`,
-      [deptos],
+      parametros,
     );
 
-    // Solo los submódulos que la persona ve (el jefe ve todos los de su departamento; "Otro", todos)
-    const verTipo = await this.filtroDeTipos(usuario);
-    return { documentos: documentos.filter(verTipo), solicitudes: solicitudes.filter(verTipo) };
-  }
-
-  /** Función que dice si la persona ve ese submódulo en ese departamento (ADMIN: todos) */
-  private async filtroDeTipos(usuario: UsuarioSesion): Promise<(f: FilaConTipo) => boolean> {
-    const mapa = await this.acceso.tiposPorDepartamento(usuario); // null = ADMIN
-    if (mapa === null) return () => true;
-    return (f) =>
-      f.tipoCodigo === TIPO_PARA_TODOS || (mapa.get(f.departamentoId) ?? []).includes(Number(f.tipoDocumentoId));
+    return { documentos, solicitudes };
   }
 
   /** Cuántas cosas esperan mi revisión (para el número en el menú). 0 si no apruebo en ningún lado */

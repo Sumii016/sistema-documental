@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -884,6 +884,79 @@ describe('API de punta a punta', () => {
         { contenido: Buffer.from(`%PDF-1.4\n% masiva 3 ${sufijo}\n%%EOF\n`), nombre: 'factura.pdf' },
       ]);
       expect(fac.status).toBe(400);
+    });
+
+    it('desde/hasta filtran por la fecha del documento (2021 en adelante) y, si no tiene, por la de subida', async () => {
+      const d = await admin.pedir('POST', '/departamentos', { nombre: `Fechas E2E ${sufijo}` });
+      const departamentoId = d.cuerpo.id as string;
+      const subir = async (nombre: string, campos = {}) =>
+        expect((await admin.subir('/documentos', { departamentoId, ...campos }, Buffer.from(`%PDF-1.4 ${nombre} ${sufijo}`), nombre)).status).toBe(201);
+      await subir('viejo.pdf', { fechaDocumento: '2021-12-31' });
+      await subir('sin-fecha.pdf');
+      const buscar = async (filtro: string) => {
+        const r = await admin.pedir('GET', `/documentos/buscar?departamentoId=${departamentoId}&${filtro}`);
+        return r.status === 200 ? r.cuerpo.datos.map((x: { nombreOriginal: string }) => x.nombreOriginal) : r.status;
+      };
+
+      expect(await buscar('desde=2021-01-01&hasta=2021-12-31')).toEqual(['viejo.pdf']);
+      expect(await buscar('desde=2022-01-01')).toEqual(['sin-fecha.pdf']);
+      expect(await buscar('desde=2021-12-31')).toHaveLength(2);
+      expect(await buscar('hasta=2021-12-30')).toEqual([]);
+      expect(await buscar('desde=2020-12-31')).toBe(400);
+    });
+
+    it('crear y cambiar módulos y submódulos queda en la auditoría, con la IP', async () => {
+      const m = await admin.pedir('POST', '/tipos-documento/modulos', { nombre: `Módulo E2E ${sufijo}` });
+      expect(m.status).toBe(201);
+      const codigo = 'AU' + String(sufijo).slice(-6).replace(/\d/g, (d) => 'ABCDEFGHIJ'[Number(d)]!);
+      const t = await admin.pedir('POST', '/tipos-documento', { codigo, nombre: `Submódulo E2E ${sufijo}` });
+      expect(t.status).toBe(201);
+      await admin.pedir('PUT', `/tipos-documento/${t.cuerpo.id}/configuracion`, { campos: [], pistas: ['prueba'] });
+      await admin.pedir('PATCH', `/tipos-documento/${t.cuerpo.id}`, { activo: false });
+      await admin.pedir('PATCH', `/tipos-documento/modulos/${m.cuerpo.id}`, { activo: false });
+
+      const registros = async (entidad: string, id: number) => {
+        const r = await admin.pedir('GET', `/auditoria?entidad=${entidad}&porPagina=100`);
+        const datos = r.cuerpo.datos.filter((x: { entidadId: string }) => x.entidadId === String(id));
+        for (const x of datos) expect(x).toMatchObject({ usuario: ADMIN_CORREO, ip: expect.any(String) });
+        return datos.map((x: { accion: string; detalle: { cambios?: object } }) => [x.accion, Object.keys(x.detalle.cambios ?? {}).sort()]);
+      };
+      expect(await registros('modulo', m.cuerpo.id)).toEqual([['MODULO_ACTUALIZADO', ['activo']], ['MODULO_CREADO', []]]);
+      expect(await registros('submodulo', t.cuerpo.id)).toEqual([
+        ['SUBMODULO_ACTUALIZADO', ['activo']],
+        ['SUBMODULO_ACTUALIZADO', ['campos', 'pistas']],
+        ['SUBMODULO_CREADO', []],
+      ]);
+    });
+
+    it('una fecha que no existe responde 400, no 500', async () => {
+      expect((await admin.pedir('PATCH', `/documentos/${randomUUID()}`, { fechaDocumento: '2026-02-31' })).status).toBe(400);
+      expect((await admin.pedir('GET', '/documentos/buscar?desde=2026-02-31')).status).toBe(400);
+      expect((await admin.pedir('GET', '/auditoria?hasta=2026-10-01T10:00:00Z')).status).toBe(400);
+    });
+
+    it('el mismo archivo no queda dos veces: ni subiéndolo a la vez, ni restaurándolo de la papelera (409)', async () => {
+      const d = await admin.pedir('POST', '/departamentos', { nombre: `Repetidos E2E ${sufijo}` });
+      const departamentoId = d.cuerpo.id as string;
+      const c = await admin.pedir('POST', '/carpetas', { departamentoId, nombre: 'Uno' });
+      const archivo = Buffer.from(`%PDF-1.4 repetido ${sufijo}`);
+      const subir = (campos = {}) => admin.subir('/documentos', { departamentoId, ...campos }, archivo, 'r.pdf');
+
+      const juntos = await Promise.all([1, 2, 3, 4, 5].map(() => subir()));
+      expect(juntos.map((r) => r.status).sort()).toEqual([201, 409, 409, 409, 409]);
+
+      // a la papelera, se vuelve a subir (en una carpeta) y ya no se puede restaurar el primero
+      const id = juntos.find((r) => r.status === 201)!.cuerpo.id as string;
+      await admin.pedir('DELETE', `/documentos/${id}`);
+      expect((await subir({ carpetaId: c.cuerpo.id })).status).toBe(201);
+      expect((await admin.pedir('POST', `/documentos/${id}/restaurar`)).status).toBe(409);
+
+      // lo mismo con la carpeta completa: no se restaura si su archivo ya está otra vez
+      await admin.pedir('DELETE', `/carpetas/${c.cuerpo.id}`);
+      expect((await subir()).status).toBe(201);
+      const r = await admin.pedir('POST', `/carpetas/${c.cuerpo.id}/restaurar`);
+      expect(r.status).toBe(409);
+      expect(r.cuerpo.message).toContain('Un archivo de esta carpeta');
     });
 
     it('campos por submódulo: el ADMIN los define, se validan al subir, se buscan y se editan', async () => {

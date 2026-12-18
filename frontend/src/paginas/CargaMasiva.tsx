@@ -11,13 +11,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import SelectorCarpeta from '@/componentes/SelectorCarpeta';
 import { cn } from '@/lib/utils';
 import { api, ErrorApi } from '@/api';
-import { ACEPTADOS, esZip, EXTENSIONES_CON_ZIP, MAX_MB, tamano, tipoDeArchivo, tipoPorNombre } from '@/lib/documentos';
+import { ACEPTADOS, esZip, EXTENSIONES_CON_ZIP, MAX_MB, tamano, tipoDeArchivo, tipoPorNombre, tomarLote } from '@/lib/documentos';
 import { abrirZip } from '@/lib/zip';
 import { arbolActivo, arbolPermitido, pedirArbol, TIPO_PARA_TODOS, type Arbol } from '@/lib/modulos';
 import { useSesion } from '@/sesion';
 
-/** Archivos por petición (el backend acepta hasta 10) */
-const POR_LOTE = 10;
 /** Máximo de archivos por carga desde la página (para miles: el script del servidor) */
 const MAX_ARCHIVOS = 200;
 /** Las Facturas Cliente necesitan sus datos: se suben una por una */
@@ -169,7 +167,7 @@ export default function CargaMasiva({ iniciales, departamentoInicial, carpetaIni
     setFilas((fs) => fs.map((f) => (set.has(f.clave) ? { ...f, ...cambios } : f)));
   }
 
-  /** Sube de 10 en 10, en orden. Un lote con problema no detiene a los demás. */
+  /** Sube por lotes, en orden. Un lote con problema no detiene a los demás. */
   async function subir() {
     setError(null);
     if (!departamentoId) return setError('Elige el departamento.');
@@ -178,9 +176,9 @@ export default function CargaMasiva({ iniciales, departamentoInicial, carpetaIni
 
     setSubiendo(true);
     cancelar.current = false;
-    const cola = [...pendientes];
-    for (let i = 0; i < cola.length && !cancelar.current; i += POR_LOTE) {
-      const lote = cola.slice(i, i + POR_LOTE);
+    let cola = [...pendientes];
+    while (cola.length > 0 && !cancelar.current) {
+      const lote = tomarLote(cola);
       const claves = lote.map((f) => f.clave);
       actualizar(claves, { estado: 'SUBIENDO', mensaje: null });
 
@@ -209,7 +207,6 @@ export default function CargaMasiva({ iniciales, departamentoInicial, carpetaIni
           actualizar(claves, { estado: 'EN_COLA', mensaje: 'Esperando un momento para seguir…' });
           toast.info('Pausa de un minuto para no saturar el servidor; luego sigue sola.');
           await esperar(60_000);
-          i -= POR_LOTE;
           continue;
         }
         const mensaje = err instanceof ErrorApi ? err.message : 'No se pudo subir este grupo';
@@ -217,6 +214,7 @@ export default function CargaMasiva({ iniciales, departamentoInicial, carpetaIni
         // sin permiso o submódulo no permitido: los demás lotes fallarían igual
         if (err instanceof ErrorApi && [400, 403, 404].includes(err.estado)) break;
       }
+      cola = cola.slice(lote.length);
     }
     setSubiendo(false);
   }

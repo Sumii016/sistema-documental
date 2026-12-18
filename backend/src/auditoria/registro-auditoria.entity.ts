@@ -43,6 +43,10 @@ export const ACCIONES = [
   'DOCUMENTO_CLASIFICADO',
   'ESCANER_CONFIGURADO',
   'SAP_CONFIGURADO',
+  'MODULO_CREADO',
+  'MODULO_ACTUALIZADO',
+  'SUBMODULO_CREADO',
+  'SUBMODULO_ACTUALIZADO',
 ] as const;
 export type Accion = (typeof ACCIONES)[number];
 

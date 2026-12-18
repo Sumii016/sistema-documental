@@ -9,6 +9,7 @@
     "prebuild": "node scripts/copiar-pdfjs.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test": "node --test scripts/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

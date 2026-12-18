@@ -206,7 +206,11 @@ export type Accion =
   | 'AJUSTES_LECTURA_CAMBIADOS'
   | 'DOCUMENTO_CLASIFICADO'
   | 'ESCANER_CONFIGURADO'
-  | 'SAP_CONFIGURADO';
+  | 'SAP_CONFIGURADO'
+  | 'MODULO_CREADO'
+  | 'MODULO_ACTUALIZADO'
+  | 'SUBMODULO_CREADO'
+  | 'SUBMODULO_ACTUALIZADO';
 
 // un registro de GET /auditoria
 export interface RegistroAuditoria {

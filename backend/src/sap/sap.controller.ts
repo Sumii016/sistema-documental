@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { Contexto, type ContextoPeticion } from '../auditoria/contexto-peticion.decorator';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { UsuarioActual } from '../auth/usuario-actual.decorator';
 import { ConsultarSapDto, TraerDeSapDto } from './dto/sap.dto';
@@ -22,7 +23,7 @@ export class SapController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiOperation({
     summary: '¿Ya está en el sistema? Por No. SAP o No. de factura del proveedor, un solo dato (no consulta a SAP)',
-    description: 'De departamentos donde la persona no está, solo se dice que existe, sin enlace ni ubicación.',
+    description: 'De lo que la persona no puede ver, solo se dice que existe, sin enlace ni ubicación.',
   })
   @ApiOkResponse({ description: '{ buscado, documentos: [{ id, archivo, departamento, carpeta, estadoAprobacion, subidoEn, docNum, facturaProveedor }] }' })
   consultar(@Query() dto: ConsultarSapDto, @UsuarioActual() usuario: UsuarioSesion) {
@@ -39,7 +40,11 @@ export class SapController {
   })
   @ApiOkResponse({ description: '{ existe, facturas: [{ docNum, facturaProveedor, proveedor, adjuntos: [{ archivo, estado, documentoId }] }] }' })
   @ApiServiceUnavailableResponse({ description: 'SAP no respondió o la conexión no está configurada' })
-  traer(@Body() dto: TraerDeSapDto, @UsuarioActual() usuario: UsuarioSesion) {
-    return this.sap.traer(dto, usuario);
+  traer(
+    @Body() dto: TraerDeSapDto,
+    @UsuarioActual() usuario: UsuarioSesion,
+    @Contexto() ctx: ContextoPeticion,
+  ) {
+    return this.sap.traer(dto, usuario, ctx);
   }
 }

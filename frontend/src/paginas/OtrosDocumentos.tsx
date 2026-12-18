@@ -177,7 +177,7 @@ export default function OtrosDocumentos() {
               <Opciones id="b-formato" valor={borrador.formato} alCambiar={(v) => cambiar('formato', v)} todos="Todos" opciones={FORMATOS} />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="b-desde">Subidos desde</Label>
+              <Label htmlFor="b-desde">Fecha desde</Label>
               <Input id="b-desde" type="date" min={FECHA_INICIO} max={borrador.hasta || hoy()} value={borrador.desde} onChange={(e) => cambiar('desde', e.target.value)} />
             </div>
             <div className="grid gap-2">

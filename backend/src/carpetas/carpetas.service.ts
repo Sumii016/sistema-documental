@@ -6,17 +6,13 @@ import {
     NotFoundException 
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 import { UsuarioSesion } from '../auth/sesion-usuario';
+import { esDuplicado, UQ_DOCUMENTO_ARCHIVO } from '../comun/errores-bd';
 import { AccesoService } from '../departamentos/acceso.service';
 import { Departamento } from '../departamentos/departamento.entity';
 import { Carpeta } from './carpeta.entity';
 import { CrearCarpetaDto } from './dto/carpeta.dto';
-
-// 23505 = ya hay una carpeta con ese nombre en ese lugar
-const esDuplicado = (e: unknown) =>
-    e instanceof QueryFailedError &&
-    (e.driverError as { code?: string }).code === '23505';
 
 const NOMBRE_REPETIDO = 'Ya existe una carpeta con ese nombre en ese lugar';
 
@@ -188,6 +184,9 @@ export class CarpetasService{
                 // un solo UPDATE: la base de datos arrastra subcarpetas y documentos (ON UPDATE CASCADE)
                 await this.carpetas.update({ id }, { padreId, departamentoId: deptoDestino });
             } catch (e) {
+                if (esDuplicado(e, UQ_DOCUMENTO_ARCHIVO)) {
+                    throw new ConflictException('Un archivo de esta carpeta ya está en el departamento destino');
+                }
                 if (esDuplicado(e)) throw new ConflictException(`${NOMBRE_REPETIDO} (en el destino)`);
                 throw e;
             }
@@ -318,6 +317,9 @@ export class CarpetasService{
         return { carpeta, carpetas: ids.length, documentos };
       });
     } catch (e) {
+      if (esDuplicado(e, UQ_DOCUMENTO_ARCHIVO)) {
+        throw new ConflictException('Un archivo de esta carpeta ya está en el departamento: lo volvieron a subir');
+      }
       if (esDuplicado(e)) {
         throw new ConflictException(`${NOMBRE_REPETIDO}. Renombre la otra antes de restaurar.`);
       }

@@ -26,7 +26,7 @@ export const SOLO_SUBIR_HISTORICO =
  *  - el jefe ve los submódulos que el ADMIN asignó a su departamento
  *  - el miembro ve los que su jefe le marcó (siempre dentro de los del departamento)
  */
-const CONDICION_TIPO = `(t.codigo = '${TIPO_PARA_TODOS}' OR EXISTS (
+export const CONDICION_TIPO = `(t.codigo = '${TIPO_PARA_TODOS}' OR EXISTS (
   SELECT 1
     FROM usuario_departamentos ud
     JOIN departamento_tipos dt ON dt.departamento_id = ud.departamento_id
