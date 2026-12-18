@@ -8,7 +8,7 @@ jest.mock('../database/data-source', () => ({
 }));
 jest.mock('ioredis', () => ({ Redis: jest.fn(() => redis) }));
 jest.mock('../redis/redis.module', () => ({ REDIS: 'REDIS' }));
-jest.mock('../config/configuracion', () => ({ configuracion: () => ({ redis: {} }) }));
+jest.mock('../config/leer-secreto', () => ({ leerSecreto: () => 'clave' }));
 jest.mock('node:readline/promises', () => ({
   createInterface: () => ({ question: () => Promise.resolve('ana@prueba.local'), close: jest.fn() }),
 }));

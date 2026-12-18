@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import { Redis } from 'ioredis';
 import { SesionesService } from '../auth/sesiones.service';
-import { configuracion } from '../config/configuracion';
+import { leerSecreto } from '../config/leer-secreto';
 import fuenteDatos from '../database/data-source';
 import {
   cifrarContrasena,
@@ -31,7 +31,7 @@ async function principal() {
 
   const hash = await cifrarContrasena(contrasena);
   // se lee antes de cambiar nada: si falta un secreto, se detiene aquí
-  const { host, puerto: port, password } = configuracion().redis;
+  const password = leerSecreto('REDIS_PASSWORD_FILE');
 
   await fuenteDatos.initialize();
   try {
@@ -47,7 +47,12 @@ async function principal() {
     if (!filas.length) return;
 
     // igual que en la API: quien usaba la contraseña anterior queda fuera
-    const redis = new Redis({ host, port, password, maxRetriesPerRequest: 3 });
+    const redis = new Redis({
+      host: process.env.REDIS_HOST,
+      port: Number(process.env.REDIS_PORT),
+      password,
+      maxRetriesPerRequest: 3,
+    });
     try {
       await new SesionesService(redis).cerrarTodas(filas[0].id);
     } catch (error) {

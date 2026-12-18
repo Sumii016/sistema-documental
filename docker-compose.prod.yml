@@ -192,6 +192,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       DB_HOST: db
@@ -199,7 +201,11 @@ services:
       DB_NAME: ${POSTGRES_DB}
       DB_ADMIN_USER: ${POSTGRES_USER}
       DB_ADMIN_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets: [postgres_password]
+      # cambiar-contrasena cierra las sesiones abiertas, que viven en Redis
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+    secrets: [postgres_password, redis_password]
     networks: [interna]
     stdin_open: true
     tty: true
