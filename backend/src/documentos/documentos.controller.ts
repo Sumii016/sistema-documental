@@ -33,6 +33,7 @@ import {
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { MAX_BYTES } from '../comun/archivos';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import {
   Contexto,
@@ -58,7 +59,6 @@ import {
 } from './dto/documento.dto';
 import { detectarTipoDocumento, disposicion, MIME_XLS, MIME_XLSX } from './tipos-archivo';
 
-const MAX_BYTES = 20 * 1024 * 1024; // 20 MB, igual que el CHECK de la BD
 /** Carga masiva: archivos por petición. 10 x 20 MB = 200 MB en memoria como máximo */
 const MAX_POR_LOTE = 10;
 

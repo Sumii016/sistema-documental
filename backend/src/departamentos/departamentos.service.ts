@@ -6,9 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, ILike, In, Not, QueryFailedError, Repository, type EntityManager } from 'typeorm';
+import { DataSource, ILike, In, Not, Repository, type EntityManager } from 'typeorm';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { escaparLike } from '../comun/archivos';
+import { esDuplicado } from '../comun/errores-bd';
 import { Usuario } from '../usuarios/usuario.entity';
 import { AccesoService } from './acceso.service';
 import { Departamento } from './departamento.entity';
@@ -17,11 +18,6 @@ import { CrearDepartamentoDto } from './dto/crear-departamento.dto';
 import { AgregarMiembroDto, PermisosMiembroDto } from './dto/permisos-miembro.dto';
 import { tienePermiso } from './permisos';
 import { UsuarioDepartamento } from './usuario-departamento.entity';
-
-// 23505 = violacion de UNIQUE (nombre repetido, persona ya asignada)
-const esDuplicado = (e: unknown) =>
-  e instanceof QueryFailedError &&
-  (e.driverError as { code?: string }).code === '23505';
 
 export interface MiDepartamento {
   id: string;

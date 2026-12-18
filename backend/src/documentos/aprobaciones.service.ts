@@ -6,7 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
+import { esDuplicado } from '../comun/errores-bd';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { AccesoService, CONDICION_TIPO } from '../departamentos/acceso.service';
 import { Documento } from './documentos.entity';
@@ -210,7 +211,7 @@ export class AprobacionesService {
       return { id: solicitud.id, documentoId, nombre: documento.nombreOriginal, departamentoId: documento.departamentoId };
     } catch (error) {
       // índice único uq_solicitud_abierta: ya tiene una pendiente o aprobada sin usar
-      if (error instanceof QueryFailedError && (error.driverError as { code?: string }).code === '23505') {
+      if (esDuplicado(error)) {
         throw new ConflictException('Ya tiene una solicitud abierta para este documento');
       }
       throw error;

@@ -1,5 +1,8 @@
 // Funciones puras: no dependen de Nest, TypeORM ni la BD → fáciles de probar
 
+/** tamaño máximo de un documento, venga de donde venga: 20 MB, igual que el CHECK de la BD */
+export const MAX_BYTES = 20 * 1024 * 1024;
+
 // Los primeros bytes de cada formato ("número mágico")
 const FIRMAS = [
   {

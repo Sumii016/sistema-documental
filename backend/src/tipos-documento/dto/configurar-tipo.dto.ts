@@ -10,11 +10,8 @@ import {
   Matches,
   ValidateNested,
 } from 'class-validator';
+import { recortar, recortarLista } from '../../comun/transformar';
 import { MAX_CAMPOS, MAX_PISTAS, TIPOS_CAMPO, type TipoCampo } from '../campos';
-
-const recortar = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
-const recortarLista = ({ value }: { value: unknown }) =>
-  Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v.trim() : v)).filter((v) => v !== '') : value;
 
 export class CampoDto {
   @ApiProperty({ example: 'numero_contrato', description: 'minúsculas, números y _ (no se cambia después)' })

@@ -43,7 +43,17 @@ Cambiar:
 |---|---|
 | `SGD_DOMINIO` / `SGD_URL` | El nombre de la red interna (ej. `sgd.didemo.local` / `https://sgd.didemo.local`) |
 | `EMPRESA_RTN` | Lo entrega la desarrolladora **en persona** |
+| `EMPRESA_NOMBRE` | El nombre de la empresa como sale en las facturas |
+| `SAP_URL` | Dirección del servicio de SAP, con `https://`. Vacío = apagado |
+| `RUTA_ESCANEOS` | Ruta completa de la carpeta compartida de las impresoras (ej. `/srv/sgd/escaneos`). Vacío = apagado |
+| `ESCANEOS_SERVIDOR` | Nombre o IP que se escribe en cada impresora. Vacío = `SGD_DOMINIO` |
 | `RUTA_RESPALDOS` | Una carpeta en **otro disco** o carpeta de red (ej. `/mnt/respaldos/sgd`) |
+
+**Solo si se usan impresoras:** la API corre con el usuario 1000 y tiene que poder leer y borrar lo que llega:
+```bash
+sudo install -d -o 1000 -g 1000 -m 2770 /srv/sgd/escaneos
+```
+Compartirla en la red (Samba) con un usuario solo para escanear, como `escaner-sgd`. En el recurso compartido usar `force user` y `force group` con la cuenta 1000, para que la API pueda borrar los archivos. Abrir el puerto 445 **solo** para las IP de las impresoras.
 
 ## 4. Levantar la base y el almacenamiento (primera vez)
 ```bash

@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsIn, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { recortar } from '../../comun/transformar';
 import { MAX_CONTRASENA, MENSAJE_CONTRASENA, MIN_CONTRASENA, PATRON_CONTRASENA } from '../contrasenas';
 import { ROLES, type Rol } from '../usuario.entity';
 
@@ -14,7 +15,7 @@ export class CrearUsuarioDto {
   correo!: string;
 
   @ApiProperty({ example: 'Nombre Apellido', minLength: 2, maxLength: 100 })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(recortar)
   @IsString()
   @Length(2, 100)
   nombre!: string;

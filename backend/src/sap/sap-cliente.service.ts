@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
+import { MAX_BYTES } from '../comun/archivos';
 
 const TIEMPO_MAXIMO_MS = 60_000; // un adjunto grande (40 páginas) puede tardar
-const MAX_BYTES = 20 * 1024 * 1024; // igual que una subida normal
 
 /** Cómo se busca en SAP: por el No. SAP (docNum) o por el número de factura del proveedor (numAtCard) */
 export type CriterioSap = { docNum: number; numAtCard?: undefined } | { numAtCard: string; docNum?: undefined };

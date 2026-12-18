@@ -39,7 +39,7 @@ function derivar(
       contrasena,
       sal,
       LARGO_CLAVE,
-      { N: N, r, p, maxmem: MAX_MEMORIA },
+      { N: n, r, p, maxmem: MAX_MEMORIA },
       (error, clave) => (error ? reject(error) : resolve(clave)),
     );
   });

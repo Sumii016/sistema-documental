@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsOptional, IsString, Length } from 'class-validator';
+import { recortar } from '../../comun/transformar';
 import { ROLES, type Rol } from '../usuario.entity';
 
 export class ActualizarUsuarioDto {
@@ -10,7 +11,7 @@ export class ActualizarUsuarioDto {
     maxLength: 100,
   })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(recortar)
   @IsString()
   @Length(2, 100)
   nombre?: string;

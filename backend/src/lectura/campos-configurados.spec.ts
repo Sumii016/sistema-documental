@@ -51,6 +51,11 @@ describe('extraerCampos', () => {
     });
   });
 
+  it('la etiqueta debe ser una palabra completa: "Folio" no se toma de "Portafolio"', () => {
+    const folio: CampoDefinido = { clave: 'folio', etiqueta: 'Folio', tipo: 'texto', obligatorio: false, comoAparece: ['Folio'] };
+    expect(extraerCampos('Portafolio 999 ABC\nFolio: 123', [folio])).toEqual({ folio: '123' });
+  });
+
   it('si el valor está en la línea siguiente, lo toma de ahí', () => {
     const texto = 'Contrato No.\nC-2026-099';
     expect(extraerCampos(texto, CAMPOS).numero_contrato).toBe('C-2026-099');

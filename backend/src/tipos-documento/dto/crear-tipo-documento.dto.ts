@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Length, Matches, Min } from 'class-validator';
+import { recortar } from '../../comun/transformar';
 
 export class CrearTipoDocumentoDto {
   @ApiProperty({
@@ -13,7 +14,7 @@ export class CrearTipoDocumentoDto {
   codigo!: string;
 
   @ApiProperty({ example: 'Facturas Proveedores', minLength: 2, maxLength: 100 })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(recortar)
   @IsString()
   @Length(2, 100)
   nombre!: string;

@@ -4,13 +4,13 @@ import { mkdir, readdir, readFile, rename, stat, unlink } from 'node:fs/promises
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { Repository } from 'typeorm';
 import { AuditoriaService } from '../auditoria/auditoria.service';
+import { MAX_BYTES } from '../comun/archivos';
 import { DocumentosService } from '../documentos/documentos.service';
 import { FuenteEscaneo } from './fuente-escaneo.entity';
 
 const CADA_MS = 60_000; // cada cuánto revisa las carpetas
 const QUIETO_MS = 30_000; // un archivo que cambió hace menos de 30 s: la impresora todavía lo está escribiendo
 const MAX_POR_VUELTA = 50; // por impresora y por vuelta: no satura la lectura OCR
-const MAX_BYTES = 20 * 1024 * 1024;
 const EXTENSIONES = new Set(['.pdf', '.png', '.jpg', '.jpeg']);
 
 /** Lo que no se pudo guardar se aparta aquí (dentro de la carpeta de la impresora) para que TI lo revise */

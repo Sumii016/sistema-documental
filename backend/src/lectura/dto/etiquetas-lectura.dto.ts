@@ -1,10 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsString, Length } from 'class-validator';
+import { recortarLista } from '../../comun/transformar';
 
 const MAX = 30;
-const recortarLista = ({ value }: { value: unknown }) =>
-  Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v.trim() : v)).filter((v) => v !== '') : value;
 
 /** Etiquetas extra para leer TODOS los documentos (Admin -> Lectura) */
 export class EtiquetasLecturaDto {

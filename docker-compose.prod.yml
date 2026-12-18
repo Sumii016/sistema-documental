@@ -121,7 +121,20 @@ services:
       # Va detrás del proxy HTTPS (web): necesario para la cookie segura y para el límite de intentos por persona
       CONFIAR_PROXY: "true"
       EMPRESA_RTN: ${EMPRESA_RTN:-}
+      EMPRESA_NOMBRE: ${EMPRESA_NOMBRE:-}
       PAPELERA_DIAS: ${PAPELERA_DIAS:-30}
+      TZ: America/Tegucigalpa
+      # Vacío = conexión con SAP apagada
+      SAP_URL: ${SAP_URL:-}
+      # Sin RUTA_ESCANEOS en el .env queda vacío = escaneos apagados
+      ESCANEOS_CARPETA: ${RUTA_ESCANEOS:+/escaneos}
+      # Lo que TI escribe en cada impresora (solo se muestra en pantalla)
+      ESCANEOS_SERVIDOR: ${ESCANEOS_SERVIDOR:-${SGD_DOMINIO}}
+      ESCANEOS_RECURSO: ${ESCANEOS_RECURSO:-escaneos}
+      ESCANEOS_USUARIO: ${ESCANEOS_USUARIO:-escaner-sgd}
+    volumes:
+      # Lo único que la API escribe fuera de /tmp: importa el escaneo y lo quita de aquí
+      - ${RUTA_ESCANEOS:-escaneos_sin_uso}:/escaneos
     # La API solo recibe SUS secretos (ni el admin de la BD ni el root del almacenamiento)
     secrets:
       [postgres_app_password, redis_password, storage_app_access_key, storage_app_secret_key, session_secret]
@@ -220,6 +233,7 @@ volumes:
   storage_data:
   caddy_data:
   caddy_config:
+  escaneos_sin_uso: # solo si no hay RUTA_ESCANEOS
 
 secrets:
   postgres_password:

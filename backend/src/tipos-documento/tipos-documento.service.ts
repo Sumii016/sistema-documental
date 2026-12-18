@@ -5,7 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
+import { esDuplicado } from '../comun/errores-bd';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
 import { AccesoService, TIPO_PARA_TODOS } from '../departamentos/acceso.service';
 import { ActualizarTipoDocumentoDto } from './dto/actualizar-tipo-documento.dto';
@@ -14,11 +15,6 @@ import { CrearTipoDocumentoDto } from './dto/crear-tipo-documento.dto';
 import { ActualizarModuloDto, CrearModuloDto } from './dto/modulo.dto';
 import { Modulo } from './modulo.entity';
 import { TipoDocumento } from './tipo-documento.entity';
-
-/** error 23505 de PostgreSQL = se repite un valor unico (codigo o nombre) */
-function esDuplicado(e: unknown): boolean {
-  return e instanceof QueryFailedError && (e.driverError as { code?: string })?.code === '23505';
-}
 
 @Injectable()
 export class TiposDocumentoService {

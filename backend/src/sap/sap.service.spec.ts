@@ -62,7 +62,7 @@ describe('SapService', () => {
     expect(dataSource.query).not.toHaveBeenCalled();
   });
 
-  it('traer: la auditoría guarda quién y desde qué IP, en el documento y en las carpetas creadas', async () => {
+  it('traer: usa la carpeta del mes en Honduras y la auditoría guarda quién y desde qué IP', async () => {
     repositorio.existsBy.mockResolvedValueOnce(true);
     dataSource.query.mockImplementation((sql: string) => {
       if (sql.includes('FROM tipos_documento')) return Promise.resolve([{ id: 1, codigo: 'FPR', nombre: 'Proveedores' }]);
@@ -72,8 +72,14 @@ describe('SapService', () => {
     cliente.descargar.mockResolvedValueOnce(Buffer.from('%PDF-'));
     documentos.importarDeSap.mockResolvedValueOnce({ estado: 'SUBIDO', documento: { id: 'doc' } });
 
+    // 31 de diciembre a las 8 p. m. en Honduras: en hora universal ya es enero
+    const reloj = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-01T02:00:00Z'));
     await servicio.traer({ buscar: '7', departamentoId: 'dep', tipo: 'FPR' }, usuario, ctx);
+    reloj.mockRestore();
 
+    const llamadas = dataSource.query.mock.calls as [string, unknown[]][];
+    const creadas = llamadas.filter(([sql]) => sql.includes('INSERT INTO carpetas')).map(([, p]) => p[2]);
+    expect(creadas).toEqual(['SAP', '2026', '12 - Diciembre']);
     const registros = auditoria.registrar.mock.calls as [unknown, { accion: string }][];
     expect(registros.map(([, d]) => d.accion)).toEqual(['CARPETA_CREADA', 'CARPETA_CREADA', 'CARPETA_CREADA', 'DOCUMENTO_SUBIDO']);
     for (const [c] of registros) expect(c).toEqual(ctx);

@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import type { ContextoPeticion } from '../auditoria/contexto-peticion.decorator';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
+import { hoyHonduras } from '../comun/hoy-honduras';
 import { AccesoService } from '../departamentos/acceso.service';
 import { Departamento } from '../departamentos/departamento.entity';
 import { Documento } from '../documentos/documentos.entity';
@@ -338,10 +339,10 @@ export class SapService {
 
   /** la carpeta del mes actual dentro de SAP › año; crea las que falten */
   private async carpetaDelMes(departamentoId: string, usuario: UsuarioSesion, ctx: ContextoPeticion): Promise<string> {
-    const hoy = new Date();
-    const mes = `${String(hoy.getMonth() + 1).padStart(2, '0')} - ${MESES[hoy.getMonth()]}`; // "12 - Diciembre": se ordenan bien
+    const [anioActual, numero] = hoyHonduras().split('-');
+    const mes = `${numero} - ${MESES[Number(numero) - 1]}`; // "12 - Diciembre": se ordenan bien
     const sap = await this.carpeta(departamentoId, null, 'SAP', usuario, ctx);
-    const anio = await this.carpeta(departamentoId, sap, String(hoy.getFullYear()), usuario, ctx);
+    const anio = await this.carpeta(departamentoId, sap, anioActual, usuario, ctx);
     return this.carpeta(departamentoId, anio, mes, usuario, ctx);
   }
 

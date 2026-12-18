@@ -2,14 +2,8 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
 import { EsFecha } from '../../comun/es-fecha';
+import { limpiar } from '../../comun/transformar';
 import { ACCIONES, type Accion } from '../registro-auditoria.entity';
-
-// Quita espacios; si queda vacío, cuenta como "no enviado"
-const limpiar = ({ value }: { value: unknown }) => {
-  if (typeof value !== 'string') return value;
-  const limpio = value.trim();
-  return limpio === '' ? undefined : limpio;
-};
 
 export class BuscarAuditoriaDto {
   @ApiPropertyOptional({ description: 'Parte del correo del usuario', example: 'ana' })

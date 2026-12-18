@@ -5,6 +5,7 @@
 
 import { type CampoDefinido, type DatosExtra, normalizarValor } from '../tipos-documento/campos';
 import type { Sugerencia } from './clasificador';
+import { valoresTrasEtiquetas } from './etiquetas';
 
 /** sin tildes, minúsculas y espacios simples: "CLÁUSULA  Primera" -> "clausula primera" */
 export function simplificar(texto: string): string {
@@ -49,15 +50,6 @@ export function sugerirPorPistas(texto: string, tipos: TipoConPistas[]): Sugeren
   };
 }
 
-/** Lo que queda en la línea después de la etiqueta, hasta 2+ espacios o el final */
-function despuesDe(linea: string, desde: number): string {
-  return linea
-    .slice(desde)
-    .replace(/^[\s:#.\-–=]+/, '') // "Contrato No.: 123" -> "123"
-    .split(/\s{2,}|\t/)[0]!
-    .trim();
-}
-
 /**
  * Busca cada campo por cómo aparece en el papel:
  *  1. la línea que contiene la etiqueta (sin importar tildes ni mayúsculas)
@@ -65,39 +57,18 @@ function despuesDe(linea: string, desde: number): string {
  *  3. se convierte al formato del campo (fecha, número, RTN); si no encaja, se deja vacío
  */
 export function extraerCampos(texto: string, campos: CampoDefinido[]): DatosExtra {
-  const lineas = texto
-    .replace(/\r/g, '')
-    .split('\n')
-    .map((l) => l.normalize('NFC'));
-  // misma longitud que la original (sin tildes y en minúsculas): así las posiciones coinciden
-  const comparables = lineas.map((l) => l.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
   const datos: DatosExtra = {};
-
   for (const campo of campos) {
-    for (const etiqueta of campo.comoAparece) {
-      const palabras = simplificar(etiqueta).trim().split(' ').filter(Boolean);
-      if (palabras.length === 0) continue;
-      // "contrato no." encuentra "CONTRATO   No." (con cualquier cantidad de espacios)
-      const patron = new RegExp(palabras.map(escaparRegex).join('\\s+'));
-
-      for (let i = 0; i < lineas.length; i++) {
-        const m = patron.exec(comparables[i]!);
-        if (!m) continue;
-        let valor = despuesDe(lineas[i]!, m.index + m[0].length);
-        if (!valor) valor = (lineas.slice(i + 1).find((l) => l.trim()) ?? '').trim().split(/\s{2,}|\t/)[0]!;
-        const normal = valor ? extraerSegunTipo(campo, valor) : undefined;
-        if (normal) {
-          datos[campo.clave] = normal;
-          break;
-        }
+    for (const { valor } of valoresTrasEtiquetas(texto, campo.comoAparece)) {
+      const normal = extraerSegunTipo(campo, valor);
+      if (normal) {
+        datos[campo.clave] = normal;
+        break; // encontrado: no se prueban las demás etiquetas
       }
-      if (datos[campo.clave]) break; // encontrado: no se prueban las demás etiquetas
     }
   }
   return datos;
 }
-
-const escaparRegex = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Dentro del valor encontrado, toma solo lo que corresponde al tipo de campo */
 function extraerSegunTipo(campo: CampoDefinido, valor: string): string | undefined {

@@ -1,12 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsInt, IsOptional, IsString, Length, Min, ValidateIf } from 'class-validator';
+import { recortar } from '../../comun/transformar';
 
 /** el codigo NO se cambia: los documentos guardados y los enlaces (/modulos/FPR) lo usan */
 export class ActualizarTipoDocumentoDto {
   @ApiPropertyOptional({ example: 'Facturas de Proveedores', minLength: 2, maxLength: 100 })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(recortar)
   @IsString()
   @Length(2, 100)
   nombre?: string;

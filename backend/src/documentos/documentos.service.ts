@@ -15,6 +15,7 @@ import { AccesoService } from '../departamentos/acceso.service';
 import { Departamento } from '../departamentos/departamento.entity';
 import { escaparLike, nombreArchivo } from '../comun/archivos';
 import { esDuplicado, UQ_DOCUMENTO_ARCHIVO } from '../comun/errores-bd';
+import { hoyHonduras } from '../comun/hoy-honduras';
 import { validarDatos } from '../tipos-documento/campos';
 import { StorageService } from '../storage/storage.service';
 import { TipoDocumento } from '../tipos-documento/tipo-documento.entity';
@@ -32,7 +33,6 @@ import { FORMATOS, MIME_XLS, MIME_XLSX, detectarTipoDocumento } from './tipos-ar
 
 // "Datos históricos" empieza en 2021: no se buscan fechas anteriores (ni futuras)
 export const FECHA_INICIO = '2021-01-01';
-const hoyHonduras = () => new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** Días que un documento o carpeta se puede restaurar desde la papelera (luego se oculta, NO se borra) */
 const diasPapelera = () => Math.max(1, Number(process.env.PAPELERA_DIAS) || 30);
@@ -227,10 +227,10 @@ export class DocumentosService {
     if (repetido) return { estado: 'REPETIDO', documentoId: repetido.id };
 
     const id = randomUUID();
-    const hoy = new Date();
+    const [anio, mes] = hoyHonduras().split('-');
     // Separado por departamento (su id, que nunca cambia): permite permisos, respaldos y
     // retención por departamento en S3. Renombrar o mover carpetas NO cambia la clave.
-    const clave = `DOC/${departamentoId}/${hoy.getFullYear()}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${id}.${tipo.ext}`;
+    const clave = `DOC/${departamentoId}/${anio}/${mes}/${id}.${tipo.ext}`;
     const esExcel = tipo.mime === MIME_XLSX || tipo.mime === MIME_XLS;
     try {
       await this.dataSource.transaction(async (tx) => {

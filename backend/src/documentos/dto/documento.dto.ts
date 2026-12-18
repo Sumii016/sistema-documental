@@ -2,14 +2,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { EsFecha } from '../../comun/es-fecha';
+import { limpiar } from '../../comun/transformar';
 import { type Formato, NOMBRES_FORMATO } from '../tipos-archivo';
 
-// '' (campo vacio del formulario) = no enviado
-const limpiar = ({ value }: { value: unknown }) => {
-  if (typeof value !== 'string') return value;
-  const l = value.trim();
-  return l === '' ? undefined : l;
-};
 // rtn: se aceptan guiones o espacios, se guardan solo los 14 digitos
 const soloDigitos = ({ value }: { value: unknown }) => {
   const l = limpiar({ value });

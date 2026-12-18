@@ -1,8 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
-
-const recortar = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+import { recortar } from '../../comun/transformar';
 
 export class CrearModuloDto {
   @ApiProperty({ example: 'Inventario', minLength: 2, maxLength: 100 })

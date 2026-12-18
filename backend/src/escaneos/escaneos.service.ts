@@ -3,14 +3,12 @@ import { mkdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { resolve, sep } from 'node:path';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, QueryFailedError, Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Carpeta } from '../carpetas/carpeta.entity';
+import { esDuplicado } from '../comun/errores-bd';
 import { Departamento } from '../departamentos/departamento.entity';
 import { ActualizarFuenteEscaneoDto, CrearFuenteEscaneoDto } from './dto/fuente-escaneo.dto';
 import { FuenteEscaneo } from './fuente-escaneo.entity';
-
-const esDuplicado = (e: unknown) =>
-  e instanceof QueryFailedError && (e.driverError as { code?: string }).code === '23505';
 
 /** Lo que TI escribe en cada impresora (todas iguales salvo la subcarpeta). Nunca la contraseña. */
 export interface ConfiguracionEscaneo {
