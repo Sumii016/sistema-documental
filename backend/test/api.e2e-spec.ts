@@ -783,6 +783,19 @@ describe('API de punta a punta', () => {
       expect(editar.status).toBe(200);
     });
 
+    it('quien aprueba sin ser jefe solo tiene en la bandeja lo de sus submódulos', async () => {
+      const bandeja = async (quien: Cliente) => {
+        const r = await quien.pedir('GET', `/aprobaciones/pendientes?departamentoId=${idDepto}`);
+        return (r.cuerpo.documentos as { id: string }[]).map((d) => d.id);
+      };
+      expect(await bandeja(usuarioB)).toContain(idDocFac); // el jefe ve todo su departamento
+      expect(await bandeja(usuarioA)).not.toContain(idDocFac); // A no tiene Facturas Cliente
+
+      await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, { tipoIds: [idFac] });
+      expect(await bandeja(usuarioA)).toContain(idDocFac);
+      await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, { tipoIds: [] });
+    });
+
     it('al quitarle el permiso, vuelve a ser un miembro normal (403 en la bandeja)', async () => {
       const r = await usuarioB.pedir('PATCH', `/departamentos/${idDepto}/miembros/${idA}`, { puedeAprobar: false });
       expect(r.status).toBe(200);
@@ -1067,6 +1080,30 @@ describe('API de punta a punta', () => {
       // se desactiva (no se borra)
       const off = await admin.pedir('PATCH', `/escaneos/fuentes/${f.cuerpo.id}`, { activo: false });
       expect({ status: off.status, activo: off.cuerpo?.activo }).toEqual({ status: 200, activo: false });
+    });
+
+    it('un nombre repetido da 409 (departamento, módulo, impresora) y los espacios de los lados se quitan', async () => {
+      const nombre = `Repetido E2E ${sufijo}`;
+      const d = await admin.pedir('POST', '/departamentos', { nombre: `  ${nombre}  ` });
+      expect({ status: d.status, nombre: d.cuerpo.nombre }).toEqual({ status: 201, nombre });
+      expect((await admin.pedir('POST', '/departamentos', { nombre })).status).toBe(409);
+
+      const m = await admin.pedir('POST', '/tipos-documento/modulos', { nombre });
+      expect(m.status).toBe(201);
+      expect((await admin.pedir('POST', '/tipos-documento/modulos', { nombre })).status).toBe(409);
+
+      const impresora = { nombre, subcarpeta: `repetida-${sufijo}`, departamentoId: d.cuerpo.id };
+      const f = await admin.pedir('POST', '/escaneos/fuentes', impresora);
+      expect(f.status).toBe(201);
+      expect((await admin.pedir('POST', '/escaneos/fuentes', impresora)).status).toBe(409);
+
+      const u = await admin.pedir('PATCH', `/usuarios/${idA}`, { nombre: '  E2E Usuario A  ' });
+      expect({ status: u.status, nombre: u.cuerpo.nombre }).toEqual({ status: 200, nombre: 'E2E Usuario A' });
+
+      // no se borra nada: lo de prueba queda inactivo
+      await admin.pedir('PATCH', `/escaneos/fuentes/${f.cuerpo.id}`, { activo: false });
+      await admin.pedir('PATCH', `/tipos-documento/modulos/${m.cuerpo.id}`, { activo: false });
+      await admin.pedir('PATCH', `/departamentos/${d.cuerpo.id}`, { activo: false });
     });
 
     it('no puede quitarse su propio rol de administrador (400)', async () => {
