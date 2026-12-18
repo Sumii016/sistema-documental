@@ -1,15 +1,18 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsInt, IsUUID, Matches, Max, Min } from 'class-validator';
+import { IsUUID, Matches } from 'class-validator';
 
-/** "Traer de SAP": el No. SAP y a dónde van sus adjuntos (se pregunta cada vez) */
+// UN solo dato: el No. SAP (ej. 10001223) o el No. de factura del proveedor (ej. INV/2026/0157).
+// El sistema averigua cuál es.
+// Cualquier letra, número o símbolo (- / . # , ( ) etc.), hasta 60, sin caracteres de control.
+// Es seguro: a SAP va codificado en la dirección y a la base de datos como parámetro, nunca pegado al SQL.
+const BUSCAR = /^(?=.*\S)[^\p{Cc}]{1,60}$/u;
+const MENSAJE = 'Escriba el No. SAP o el No. de factura del proveedor';
+
+/** "Traer de SAP": qué factura y a dónde van sus adjuntos (se pregunta cada vez) */
 export class TraerDeSapDto {
-  @ApiProperty({ example: 10001223, description: 'No. SAP (docNum) de la factura' })
-  @Type(() => Number)
-  @IsInt({ message: 'Escriba el No. SAP (solo números)' })
-  @Min(1)
-  @Max(2_000_000_000)
-  docNum!: number;
+  @ApiProperty({ example: '10001223', description: 'No. SAP o No. de factura del proveedor' })
+  @Matches(BUSCAR, { message: MENSAJE })
+  buscar!: string;
 
   @ApiProperty({ format: 'uuid', description: 'Departamento donde se guardan' })
   @IsUUID('all', { message: 'Elija el departamento' })
@@ -20,12 +23,9 @@ export class TraerDeSapDto {
   tipo!: string;
 }
 
-/** "Consultar": solo el No. SAP (busca en el SGD, no en SAP) */
+/** "Consultar": busca en el SGD (no en SAP) */
 export class ConsultarSapDto {
-  @ApiProperty({ example: 10001223, description: 'No. SAP (docNum) de la factura' })
-  @Type(() => Number)
-  @IsInt({ message: 'Escriba el No. SAP (solo números)' })
-  @Min(1)
-  @Max(2_000_000_000)
-  docNum!: number;
+  @ApiProperty({ example: 'INV/2026/0157', description: 'No. SAP o No. de factura del proveedor' })
+  @Matches(BUSCAR, { message: MENSAJE })
+  buscar!: string;
 }

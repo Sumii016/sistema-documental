@@ -2,10 +2,9 @@ import { BadRequestException, Injectable, Logger, ServiceUnavailableException } 
 import { DataSource } from 'typeorm';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import type { UsuarioSesion } from '../auth/sesion-usuario';
-import { nombreArchivo } from '../comun/archivos';
 import { AccesoService } from '../departamentos/acceso.service';
 import { DocumentosService } from '../documentos/documentos.service';
-import { type RespuestaAdjuntos, SapClienteService } from './sap-cliente.service';
+import { archivoDeFila, docNumDeFila, type FilaSap, SapClienteService } from './sap-cliente.service';
 
 export interface ResultadoAdjunto {
   archivo: string;
@@ -14,7 +13,35 @@ export interface ResultadoAdjunto {
   documentoId: string | null;
 }
 
-/** "Consultar": un documento de ese No. SAP que ya está en el sistema (null = en un departamento ajeno) */
+/** Una factura de SAP con sus adjuntos (al buscar por No. de factura del proveedor pueden salir varias) */
+export interface FacturaTraida {
+  docNum: number;
+  facturaProveedor: string | null;
+  proveedor: string | null;
+  adjuntos: ResultadoAdjunto[];
+}
+
+/** texto de un dato de SAP (o null si viene vacío) */
+function texto(v: unknown): string | null {
+  if (typeof v === 'number') return String(v);
+  return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
+/** lo que escribió la persona: un No. SAP o un No. de factura del proveedor (se averigua solo) */
+export function textoBuscado(v: string | null | undefined): string {
+  const t = v?.trim() ?? '';
+  if (!t) throw new BadRequestException('Escriba el No. SAP o el No. de factura del proveedor');
+  return t;
+}
+
+/** solo números (y en rango): puede ser un No. SAP */
+function comoNoSap(t: string): number | null {
+  if (!/^\d{1,10}$/.test(t)) return null;
+  const n = Number(t);
+  return n >= 1 && n <= 2_000_000_000 ? n : null;
+}
+
+/** "Consultar": un documento que ya está en el sistema (null = en un departamento ajeno) */
 export interface DocumentoEnSistema {
   id: string | null;
   archivo: string | null;
@@ -22,50 +49,14 @@ export interface DocumentoEnSistema {
   carpeta: string | null;
   estadoAprobacion: string | null;
   subidoEn: Date | null;
+  docNum: number | null; // No. SAP
+  facturaProveedor: string | null; // No. de factura del proveedor (si SAP lo mandó)
 }
 
 const DESCARGAS_A_LA_VEZ = 3; // adjuntos que se descargan al mismo tiempo (sin saturar SAP)
 const FACTURA_CLIENTE = 'FAC'; // estas SÍ pasan por la lectura (número, cliente, vendedor...)
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-
-/** "Tipo documento" con el nombre que usa SAP */
-function tipoParaSap(codigo: string, nombre: string): string {
-  if (codigo === 'FPR') return 'Factura de proveedor';
-  if (codigo === FACTURA_CLIENTE) return 'Factura de cliente';
-  return nombre;
-}
-
-/**
- * Los datos de UN adjunto, con los mismos nombres que usa SAP. Los que ya sabemos sin leer el PDF:
- * tipo, No. SAP, nombre y extensión del archivo. Si algún día SAP manda en su respuesta los datos de cada
- * adjunto (objetos con NombreArchivo, DocEntry, Proveedor...), se agregan solos.
- */
-export function datosDelAdjunto(
-  docNum: number,
-  archivo: string,
-  crudo: Record<string, unknown>,
-  tipoDocumento = 'Factura de proveedor',
-): Record<string, unknown> {
-  const punto = archivo.lastIndexOf('.');
-  const nombre = punto > 0 ? archivo.slice(0, punto) : archivo;
-  const extension = punto > 0 ? archivo.slice(punto + 1).toLowerCase() : '';
-  const deSap = Object.values(crudo)
-    .flatMap((v) => (Array.isArray(v) ? (v as unknown[]) : []))
-    .find(
-      (o): o is Record<string, unknown> =>
-        typeof o === 'object' &&
-        o !== null &&
-        String((o as Record<string, unknown>).NombreArchivo ?? '').toLowerCase() === nombre.toLowerCase(),
-    );
-  return {
-    'Tipo documento': tipoDocumento,
-    NumeroFacturaSAP: docNum,
-    NombreArchivo: nombre,
-    Extension: extension,
-    ...(deSap ?? {}),
-  };
-}
 
 /** corre fn sobre cada elemento, con máximo `limite` al mismo tiempo */
 async function enParalelo<T>(elementos: T[], limite: number, fn: (e: T) => Promise<void>): Promise<void> {
@@ -77,10 +68,10 @@ async function enParalelo<T>(elementos: T[], limite: number, fn: (e: T) => Promi
 }
 
 /**
- * "Traer de SAP": con un No. SAP trae los adjuntos de esa factura y los guarda (por aprobar)
+ * "Traer de SAP": con UN solo dato (No. SAP o No. de factura del proveedor) trae los adjuntos y los guarda (por aprobar)
  * en el departamento y submódulo que elige la persona, dentro de la carpeta SAP › año › mes.
  *  - Facturas de cliente (FAC): pasan por la lectura y además guardan los datos de SAP.
- *  - Lo demás (proveedores): NO pasa por la lectura; sus datos son los de SAP.
+ *  - Lo demás (proveedores): NO pasa por la lectura; sus datos son los que manda SAP (cada fila del JSON).
  * Cada adjunto se recuerda (No. SAP + nombre) en sap_importados: nunca se trae dos veces.
  */
 @Injectable()
@@ -100,10 +91,11 @@ export class SapService {
   }
 
   async traer(
-    pedido: { docNum: number; departamentoId: string; tipo: string },
+    pedido: { buscar: string; departamentoId: string; tipo: string },
     usuario: UsuarioSesion,
-  ): Promise<{ existe: boolean; adjuntos: ResultadoAdjunto[] }> {
-    const { docNum, departamentoId } = pedido;
+  ): Promise<{ existe: boolean; facturas: FacturaTraida[] }> {
+    const { departamentoId } = pedido;
+    const buscado = textoBuscado(pedido.buscar);
     if (!this.cliente.base()) throw new ServiceUnavailableException('La conexión con SAP no está configurada');
 
     // 1. Puede subir a ese departamento y usar ese submódulo (lo mismo que al subir a mano)
@@ -116,46 +108,55 @@ export class SapService {
     if (!tipo) throw new BadRequestException('Ese submódulo no existe o está inactivo');
     await this.acceso.exigirTipo(usuario, departamentoId, tipo.id);
 
-    // 2. Preguntar a SAP
-    let respuesta: RespuestaAdjuntos;
+    // 2. Preguntar a SAP: una fila por adjunto, con los datos de su factura.
+    //    Si son solo números, primero como No. SAP; si no aparece (o tiene letras), como No. de factura del proveedor.
+    let filas: FilaSap[];
     try {
-      respuesta = await this.cliente.adjuntos(docNum);
+      const noSap = comoNoSap(buscado);
+      filas = noSap !== null ? await this.cliente.buscar({ docNum: noSap }) : [];
+      if (filas.length === 0) filas = await this.cliente.buscar({ numAtCard: buscado });
     } catch (e) {
-      this.log.warn(`SAP no respondió para el No. SAP ${docNum}: ${(e as Error).message}`);
+      this.log.warn(`SAP no respondió (${buscado}): ${(e as Error).message}`);
       throw new ServiceUnavailableException('SAP no respondió. Intente de nuevo en unos minutos.');
     }
-    if (respuesta.tipo === 'no-existe') return { existe: false, adjuntos: [] };
+    if (filas.length === 0) return { existe: false, facturas: [] };
 
-    // lo que ya se trajo de este No. SAP, con el documento donde quedó (si no está en la papelera)
-    const filas = (await this.dataSource.query(
-      `SELECT s.archivo, d.id AS documento_id
+    const items: { fila: FilaSap; docNum: number; archivo: string; contenido: Buffer | null }[] = [];
+    for (const fila of filas) {
+      const docNum = docNumDeFila(fila);
+      const archivo = archivoDeFila(fila);
+      if (docNum === null || archivo === null) {
+        this.log.warn(`SAP mandó una fila sin No. SAP o sin nombre de archivo (${buscado})`);
+        continue;
+      }
+      items.push({ fila, docNum, archivo: archivo.slice(0, 255), contenido: null });
+    }
+
+    // lo que ya se trajo de esas facturas, con el documento donde quedó (si no está en la papelera)
+    const docNums = [...new Set(items.map((i) => i.docNum))];
+    const previos = (await this.dataSource.query(
+      `SELECT s.doc_num, s.archivo, d.id AS documento_id
          FROM sap_importados s
          LEFT JOIN documentos d ON d.id = s.documento_id AND d.eliminado_en IS NULL
-        WHERE s.doc_num = $1`,
-      [docNum],
-    )) as { archivo: string; documento_id: string | null }[];
-    const yaTraidos = new Map(filas.map((f) => [f.archivo, f.documento_id]));
-
-    // un solo adjunto: ya vino el archivo; varios: se pide cada uno
-    const lista =
-      respuesta.tipo === 'archivo'
-        ? [{ nombre: nombreArchivo(respuesta.nombre), pedir: respuesta.nombre, contenido: respuesta.contenido as Buffer | null }]
-        : respuesta.archivos.map((a) => ({ nombre: a, pedir: a, contenido: null as Buffer | null }));
+        WHERE s.doc_num = ANY($1)`,
+      [docNums],
+    )) as { doc_num: number | string; archivo: string; documento_id: string | null }[];
+    const clave = (docNum: number, archivo: string) => `${docNum}|${archivo}`;
+    const yaTraidos = new Map(previos.map((p) => [clave(Number(p.doc_num), p.archivo), p.documento_id]));
 
     // 3. Descargar los que faltan, VARIOS A LA VEZ (de 3 en 3): así no se espera uno tras otro
-    const pendientes = lista.filter((item) => !yaTraidos.has(item.nombre.slice(0, 255)));
+    const pendientes = items.filter((i) => !yaTraidos.has(clave(i.docNum, i.archivo)));
     const inicio = Date.now();
-    await enParalelo(pendientes, DESCARGAS_A_LA_VEZ, async (item) => {
-      if (item.contenido) return;
+    await enParalelo(pendientes, DESCARGAS_A_LA_VEZ, async (i) => {
       try {
-        item.contenido = await this.cliente.descargar(docNum, item.pedir);
+        i.contenido = await this.cliente.descargar(i.docNum, i.archivo);
       } catch (e) {
         // no se anota en sap_importados: se vuelve a intentar la próxima vez
-        this.log.warn(`No se pudo descargar un adjunto del No. SAP ${docNum}: ${(e as Error).message}`);
+        this.log.warn(`No se pudo descargar un adjunto del No. SAP ${i.docNum}: ${(e as Error).message}`);
       }
     });
     if (pendientes.length > 0) {
-      this.log.log(`No. SAP ${docNum}: ${pendientes.length} adjunto(s) descargados en ${Date.now() - inicio} ms`);
+      this.log.log(`${buscado}: ${pendientes.length} adjunto(s) descargados en ${Date.now() - inicio} ms`);
     }
 
     // 4. Carpeta SAP › año › mes (se crea si no existe), solo si hay algo nuevo que guardar
@@ -164,39 +165,48 @@ export class SapService {
 
     // 5. Guardar UNO POR UNO (en orden): dos adjuntos iguales nunca se guardan dos veces
     const consultadoEn = new Date().toISOString();
-    const adjuntos: ResultadoAdjunto[] = [];
-    for (const item of lista) {
-      const nombre = item.nombre.slice(0, 255);
-      if (yaTraidos.has(nombre)) {
+    const leer = tipo.codigo === FACTURA_CLIENTE;
+    const facturas = new Map<number, FacturaTraida>();
+    for (const i of items) {
+      let factura = facturas.get(i.docNum);
+      if (!factura) {
+        factura = {
+          docNum: i.docNum,
+          facturaProveedor: texto(i.fila.FacturaProveedor),
+          proveedor: texto(i.fila.Proveedor),
+          adjuntos: [],
+        };
+        facturas.set(i.docNum, factura);
+      }
+      const previo = clave(i.docNum, i.archivo);
+      if (yaTraidos.has(previo)) {
         // ya se trajo antes: se devuelve dónde está, para el botón "Ver documento"
-        adjuntos.push({ archivo: nombre, estado: 'YA_TRAIDO', documentoId: yaTraidos.get(nombre) ?? null });
+        factura.adjuntos.push({ archivo: i.archivo, estado: 'YA_TRAIDO', documentoId: yaTraidos.get(previo) ?? null });
         continue;
       }
-      if (!item.contenido) {
-        adjuntos.push({ archivo: nombre, estado: 'ERROR', documentoId: null });
+      if (!i.contenido) {
+        factura.adjuntos.push({ archivo: i.archivo, estado: 'ERROR', documentoId: null });
         continue;
       }
-      const r = await this.documentos.importarDeSap(item.contenido, nombre, {
+      const r = await this.documentos.importarDeSap(i.contenido, i.archivo, {
         departamentoId,
         carpetaId,
         tipoCodigo: tipo.codigo,
-        docNum,
-        leer: tipo.codigo === FACTURA_CLIENTE,
-        // datos: lo que se muestra en el detalle (nombres de SAP) · respuesta: lo que respondió SAP, por si acaso
-        origen: {
-          fuente: 'SAP',
-          docNum,
-          consultadoEn,
-          datos: datosDelAdjunto(docNum, nombre, respuesta.crudo, tipoParaSap(tipo.codigo, tipo.nombre)),
-          respuesta: respuesta.crudo,
-        },
+        docNum: i.docNum,
+        leer,
+        // proveedores: número y proveedor salen de SAP (así se pueden buscar); clientes: los llena la lectura
+        campos: leer
+          ? undefined
+          : { numeroDocumento: texto(i.fila.FacturaProveedor), nombreTercero: texto(i.fila.Proveedor) },
+        // datos: la fila de SAP tal cual (es lo que se muestra en el detalle)
+        origen: { fuente: 'SAP', docNum: i.docNum, consultadoEn, datos: i.fila },
       });
       const documentoId = r.estado === 'SUBIDO' ? r.documento.id : r.estado === 'REPETIDO' ? r.documentoId : null;
       const estado = r.estado === 'SUBIDO' ? 'IMPORTADO' : r.estado === 'REPETIDO' ? 'REPETIDO' : 'RECHAZADO';
       await this.dataSource.query(
         `INSERT INTO sap_importados (doc_num, archivo, estado, documento_id) VALUES ($1, $2, $3, $4)
          ON CONFLICT (doc_num, archivo) DO NOTHING`,
-        [docNum, nombre, estado, documentoId],
+        [i.docNum, i.archivo, estado, documentoId],
       );
       if (r.estado === 'SUBIDO') {
         await this.auditoria.registrar(
@@ -209,37 +219,46 @@ export class SapService {
               nombre: r.documento.nombreOriginal,
               departamento: r.documento.departamento,
               aprobacion: r.documento.estadoAprobacion,
-              sap: docNum,
+              sap: i.docNum,
             },
           },
         );
       }
-      adjuntos.push({ archivo: nombre, estado, documentoId });
+      factura.adjuntos.push({ archivo: i.archivo, estado, documentoId });
     }
-    return { existe: true, adjuntos };
+    return { existe: true, facturas: [...facturas.values()] };
   }
 
   // ---------- Consultar (sin ir a SAP): ¿ya está en el sistema? ----------
 
   /**
-   * Busca en el SGD lo que ya se trajo de ese No. SAP (no consulta a SAP).
+   * Busca en el SGD lo que ya se trajo, por No. SAP o por No. de factura del proveedor (no consulta a SAP).
+   * Un solo dato: se compara con los dos.
    * De los departamentos donde la persona no está, solo se dice que existe: no cuál ni dónde.
    */
-  async consultar(docNum: number, usuario: UsuarioSesion): Promise<{ docNum: number; documentos: DocumentoEnSistema[] }> {
+  async consultar(
+    pedido: { buscar: string },
+    usuario: UsuarioSesion,
+  ): Promise<{ buscado: string; documentos: DocumentoEnSistema[] }> {
+    const buscado = textoBuscado(pedido.buscar);
     const esAdmin = usuario.rol === 'ADMIN';
     const filas = (await this.dataSource.query(
       `SELECT d.id, d.nombre_original, d.estado_aprobacion, d.subido_en, dep.nombre AS departamento,
+              d.origen->>'docNum' AS doc_num, d.origen->'datos'->>'FacturaProveedor' AS factura_proveedor,
               ($3 OR EXISTS (SELECT 1 FROM usuario_departamentos ud
                               WHERE ud.usuario_id = $2 AND ud.departamento_id = d.departamento_id)) AS puede_ver
          FROM documentos d
          JOIN departamentos dep ON dep.id = d.departamento_id
         WHERE d.eliminado_en IS NULL
-          AND (d.subido_por = $4
-               OR d.id IN (SELECT documento_id FROM sap_importados WHERE doc_num = $1 AND documento_id IS NOT NULL))
+          AND (d.subido_por = 'sap:' || $1
+               OR d.id IN (SELECT documento_id FROM sap_importados WHERE doc_num::text = $1 AND documento_id IS NOT NULL)
+               OR upper(trim(d.origen->'datos'->>'FacturaProveedor')) = upper(trim($1)))
         ORDER BY d.subido_en, d.nombre_original`,
-      [docNum, usuario.id, esAdmin, `sap:${docNum}`],
+      [buscado, usuario.id, esAdmin],
     )) as {
       id: string;
+      doc_num: string | null;
+      factura_proveedor: string | null;
       nombre_original: string;
       estado_aprobacion: string;
       subido_en: Date;
@@ -267,7 +286,7 @@ export class SapService {
     }
 
     return {
-      docNum,
+      buscado,
       documentos: filas.map((f) =>
         f.puede_ver
           ? {
@@ -277,8 +296,19 @@ export class SapService {
               carpeta: rutas.get(f.id) ?? null,
               estadoAprobacion: f.estado_aprobacion,
               subidoEn: f.subido_en,
+              docNum: f.doc_num ? Number(f.doc_num) : null,
+              facturaProveedor: f.factura_proveedor,
             }
-          : { id: null, archivo: null, departamento: null, carpeta: null, estadoAprobacion: null, subidoEn: null },
+          : {
+              id: null,
+              archivo: null,
+              departamento: null,
+              carpeta: null,
+              estadoAprobacion: null,
+              subidoEn: null,
+              docNum: null,
+              facturaProveedor: null,
+            },
       ),
     };
   }

@@ -4,17 +4,20 @@ import { readFileSync } from 'node:fs';
 const TIEMPO_MAXIMO_MS = 60_000; // un adjunto grande (40 páginas) puede tardar
 const MAX_BYTES = 20 * 1024 * 1024; // igual que una subida normal
 
-/** Lo que responde SAP al preguntar por un No. SAP (docNum) */
-// "crudo": lo que respondió SAP, tal cual (se guarda con el documento para verlo en su detalle)
-export type RespuestaAdjuntos =
-  | { tipo: 'lista'; archivos: string[]; crudo: Record<string, unknown> } // varios: hay que pedir cada uno
-  | { tipo: 'archivo'; nombre: string; contenido: Buffer; crudo: Record<string, unknown> } // uno: viene directo
-  | { tipo: 'no-existe' }; // {"error":"No se encontró una factura con los datos ingresados."}
+/** Cómo se busca en SAP: por el No. SAP (docNum) o por el número de factura del proveedor (numAtCard) */
+export type CriterioSap = { docNum: number; numAtCard?: undefined } | { numAtCard: string; docNum?: undefined };
+
+/**
+ * Una fila de SAP = un adjunto, con los datos de su factura, tal cual los manda SAP:
+ * { "Tipo documento", DocEntry, NumeroFacturaSAP, FacturaProveedor, Proveedor, NombreArchivo, Extension, RutaDestino }
+ */
+export type FilaSap = Record<string, unknown>;
 
 /**
  * Habla con el servicio de SAP:
- *   GET {SAP_URL}/descargar-adjunto?docNum=X               -> lista de adjuntos (o el archivo, si es uno solo)
- *   GET {SAP_URL}/descargar-adjunto?docNum=X&archivo=Y     -> el archivo
+ *   GET {SAP_URL}/descargar-adjunto?formato=json&docNum=X      -> datos de la factura y de cada adjunto
+ *   GET {SAP_URL}/descargar-adjunto?formato=json&numAtCard=Y   -> lo mismo, por el No. de factura del proveedor
+ *   GET {SAP_URL}/descargar-adjunto?docNum=X&archivo=Z         -> el archivo
  * La dirección viene de la configuración del servidor (SAP_URL), nunca del código.
  * Si SAP algún día pide token: SAP_TOKEN_FILE = archivo en C:\SGD\secretos con el token (se manda como Bearer).
  */
@@ -33,42 +36,25 @@ export class SapClienteService {
     return url;
   }
 
-  async adjuntos(docNum: number): Promise<RespuestaAdjuntos> {
-    const r = await this.pedir(`/descargar-adjunto?docNum=${docNum}`);
-    if (this.esJson(r)) {
-      const cuerpo = (await r.json()) as Record<string, unknown> & { archivos?: unknown; error?: unknown };
-      if (Array.isArray(cuerpo.archivos)) {
-        return {
-          tipo: 'lista',
-          // hoy son nombres ("INV_2026_0157.pdf"); si algún día SAP manda objetos con
-          // NombreArchivo y Extension (con DocEntry, Proveedor...), también se entienden
-          archivos: cuerpo.archivos
-            .map((a: unknown) => {
-              if (typeof a === 'string') return a;
-              const o = a as Record<string, unknown> | null;
-              if (o && typeof o.NombreArchivo === 'string') {
-                return typeof o.Extension === 'string' && o.Extension ? `${o.NombreArchivo}.${o.Extension}` : o.NombreArchivo;
-              }
-              return null;
-            })
-            .filter((a): a is string => a !== null),
-          crudo: cuerpo,
-        };
-      }
-      if (cuerpo.error || r.status === 404) return { tipo: 'no-existe' };
-      throw new Error(`Respuesta inesperada de SAP (${r.status})`);
+  /**
+   * Los datos de la factura y de cada adjunto. Responde { ok, cantidad, rows: [...] }, una fila por adjunto.
+   * Sin filas (o { error }) = SAP no tiene esa factura.
+   */
+  async buscar(criterio: CriterioSap): Promise<FilaSap[]> {
+    const filtro =
+      criterio.docNum !== undefined
+        ? `docNum=${criterio.docNum}`
+        : `numAtCard=${encodeURIComponent(criterio.numAtCard)}`;
+    const r = await this.pedir(`/descargar-adjunto?formato=json&${filtro}`);
+    if (!this.esJson(r)) throw new Error(`SAP no respondió en formato JSON (${r.status})`);
+    const cuerpo = (await r.json()) as { ok?: unknown; rows?: unknown; error?: unknown };
+    if (Array.isArray(cuerpo.rows)) {
+      return (cuerpo.rows as unknown[]).filter(
+        (f): f is FilaSap => typeof f === 'object' && f !== null && !Array.isArray(f),
+      );
     }
-    if (!r.ok) throw new Error(`SAP respondió ${r.status}`);
-    // un solo adjunto: viene el archivo directo; su nombre, en el encabezado Content-Disposition
-    const nombre = nombreDeEncabezado(r.headers.get('content-disposition')) ?? `SAP-${docNum}`;
-    const contenido = await this.leer(r);
-    // SAP no manda JSON cuando hay un solo adjunto: se guarda lo que sí dijo (nombre, tipo y tamaño)
-    const crudo = {
-      archivos: [nombre],
-      tipoContenido: r.headers.get('content-type'),
-      tamanoBytes: contenido.length,
-    };
-    return { tipo: 'archivo', nombre, contenido, crudo };
+    if (cuerpo.error || cuerpo.ok === false || r.status === 404) return [];
+    throw new Error(`Respuesta inesperada de SAP (${r.status})`);
   }
 
   async descargar(docNum: number, archivo: string): Promise<Buffer> {
@@ -111,6 +97,21 @@ function leerToken(): string | null {
   } catch {
     return null;
   }
+}
+
+/** No. SAP de la fila (NumeroFacturaSAP); null si no viene o no es un número válido */
+export function docNumDeFila(fila: FilaSap): number | null {
+  const n = Number(fila.NumeroFacturaSAP);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** Nombre del archivo como lo pide SAP: NombreArchivo + "." + Extension. Nunca una ruta. */
+export function archivoDeFila(fila: FilaSap): string | null {
+  const nombre = typeof fila.NombreArchivo === 'string' ? fila.NombreArchivo.trim() : '';
+  if (!nombre) return null;
+  const ext = typeof fila.Extension === 'string' ? fila.Extension.trim().replace(/^\./, '') : '';
+  const completo = ext && !nombre.toLowerCase().endsWith(`.${ext.toLowerCase()}`) ? `${nombre}.${ext}` : nombre;
+  return completo.split(/[\\/]/).pop() || null;
 }
 
 /** attachment; filename="x.pdf"  o  filename*=UTF-8''Cotizaci%C3%B3n.pdf */

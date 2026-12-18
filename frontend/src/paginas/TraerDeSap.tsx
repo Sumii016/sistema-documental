@@ -15,7 +15,8 @@ import { cn } from '@/lib/utils';
 import { arbolActivo, arbolPermitido, pedirArbol, type Arbol } from '@/lib/modulos';
 import { useSesion } from '@/sesion';
 
-// "Traer de SAP": la persona elige SIEMPRE el departamento y el submódulo, y escribe el No. SAP.
+// "Traer de SAP": la persona elige SIEMPRE el departamento y el submódulo, y busca la factura por
+// No. SAP o por No. de factura del proveedor (es el mismo dato que SAP llama numAtCard / FacturaProveedor).
 // Se guarda por aprobar en la carpeta SAP › año › mes de ese departamento.
 //  - Facturas Cliente: pasan por la lectura y además guardan los datos de SAP.
 //  - Lo demás (proveedores): solo los datos de SAP, sin lectura.
@@ -26,15 +27,23 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
 
 type EstadoAdjunto = 'IMPORTADO' | 'REPETIDO' | 'RECHAZADO' | 'YA_TRAIDO' | 'ERROR';
 
-interface Resultado {
+/** una factura de SAP con sus adjuntos (por No. de factura del proveedor pueden salir varias) */
+interface Factura {
   docNum: number;
-  existe: boolean;
+  facturaProveedor: string | null;
+  proveedor: string | null;
   adjuntos: { archivo: string; estado: EstadoAdjunto; documentoId: string | null }[];
 }
 
-/** "Consultar": lo que ya está en el sistema de ese No. SAP (id null = en un departamento ajeno) */
+interface Resultado {
+  buscado: string; // lo que se escribió: un No. SAP o un No. de factura del proveedor
+  existe: boolean;
+  facturas: Factura[];
+}
+
+/** "Consultar": lo que ya está en el sistema (id null = en un departamento ajeno) */
 interface Consulta {
-  docNum: number;
+  buscado: string;
   documentos: {
     id: string | null;
     archivo: string | null;
@@ -42,6 +51,8 @@ interface Consulta {
     carpeta: string | null;
     estadoAprobacion: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | null;
     subidoEn: string | null;
+    docNum: number | null;
+    facturaProveedor: string | null;
   }[];
 }
 
@@ -60,7 +71,7 @@ export default function TraerDeSap() {
   const [arbol, setArbol] = useState<Arbol | null>(null);
   const [departamentoId, setDepartamentoId] = useState('');
   const [tipo, setTipo] = useState('');
-  const [docNum, setDocNum] = useState('');
+  const [valor, setValor] = useState(''); // un No. SAP o un No. de factura del proveedor: el sistema averigua cuál
   const [trayendo, setTrayendo] = useState(false);
   const [segundos, setSegundos] = useState(0); // para que se vea que sigue trabajando
   const [resultados, setResultados] = useState<Resultado[]>([]);
@@ -97,13 +108,13 @@ export default function TraerDeSap() {
   const carpeta = `SAP › ${hoy.getFullYear()} › ${String(hoy.getMonth() + 1).padStart(2, '0')} - ${MESES[hoy.getMonth()]}`;
   const listo = Boolean(conectado && departamentoId && tipo);
 
-  /** busca en el SGD (no en SAP) si ese No. SAP ya se trajo */
+  /** busca en el SGD (no en SAP) si esa factura ya se trajo */
   async function consultar() {
-    const numero = Number(docNum.trim());
-    if (!Number.isInteger(numero) || numero < 1) return toast.error('Escribe el No. SAP (solo números).');
+    const buscar = valor.trim();
+    if (!buscar) return toast.error('Escribe el No. SAP o el No. de factura del proveedor.');
     setConsultando(true);
     try {
-      setConsulta(await api<Consulta>(`/sap/consultar?docNum=${numero}`));
+      setConsulta(await api<Consulta>(`/sap/consultar?buscar=${encodeURIComponent(buscar)}`));
     } catch (err) {
       toast.error(err instanceof ErrorApi ? err.message : 'No se pudo consultar.');
     } finally {
@@ -115,19 +126,19 @@ export default function TraerDeSap() {
     e.preventDefault();
     if (!departamentoId) return toast.error('Elige el departamento.');
     if (!tipo) return toast.error('Elige el submódulo.');
-    const numero = Number(docNum.trim());
-    if (!Number.isInteger(numero) || numero < 1) return toast.error('Escribe el No. SAP (solo números).');
+    const buscado = valor.trim();
+    if (!buscado) return toast.error('Escribe el No. SAP o el No. de factura del proveedor.');
     setTrayendo(true);
     try {
-      const r = await api<Omit<Resultado, 'docNum'>>('/sap/traer', {
+      const r = await api<Omit<Resultado, 'buscado'>>('/sap/traer', {
         method: 'POST',
-        body: JSON.stringify({ docNum: numero, departamentoId, tipo }),
+        body: JSON.stringify({ buscar: buscado, departamentoId, tipo }),
       });
-      setResultados((rs) => [{ docNum: numero, ...r }, ...rs.filter((x) => x.docNum !== numero)].slice(0, 10));
+      setResultados((rs) => [{ buscado, ...r }, ...rs.filter((x) => x.buscado !== buscado)].slice(0, 10));
       setConsulta(null);
-      if (!r.existe) toast.warning(`SAP no tiene una factura con el No. ${numero}.`);
-      else if (r.adjuntos.length === 0) toast.info(`La factura ${numero} no tiene adjuntos.`);
-      setDocNum('');
+      if (!r.existe) toast.warning(`SAP no tiene una factura con "${buscado}".`);
+      else if (r.facturas.every((f) => f.adjuntos.length === 0)) toast.info('Esa factura no tiene adjuntos.');
+      setValor('');
     } catch (err) {
       toast.error(err instanceof ErrorApi ? err.message : 'No se pudo traer de SAP.');
     } finally {
@@ -143,8 +154,8 @@ export default function TraerDeSap() {
           Traer de SAP
         </h1>
         <p className="text-muted-foreground">
-          Elige a dónde van, escribe el <strong>No. SAP</strong> y se traen todos sus adjuntos. Entran{' '}
-          <strong>por aprobar</strong>.
+          Elige a dónde van, escribe el <strong>No. SAP</strong> o el <strong>No. de factura del proveedor</strong> y se
+          traen todos sus adjuntos. Entran <strong>por aprobar</strong>.
         </p>
       </div>
 
@@ -211,13 +222,14 @@ export default function TraerDeSap() {
             )}
 
             <div className="flex gap-2">
+              {/* un solo dato: No. SAP (10001223) o No. de factura del proveedor (INV/2026/0157) */}
               <Input
-                aria-label="No. SAP"
-                inputMode="numeric"
-                placeholder="No. SAP, ej. 10001223"
-                value={docNum}
+                aria-label="No. SAP o No. de factura del proveedor"
+                maxLength={60}
+                placeholder="No. SAP o No. de factura del proveedor (ej. 10001223 o INV/2026/0157)"
+                value={valor}
                 onChange={(e) => {
-                  setDocNum(e.target.value.replace(/\D/g, ''));
+                  setValor(e.target.value);
                   setConsulta(null);
                 }}
                 disabled={trayendo}
@@ -228,13 +240,13 @@ export default function TraerDeSap() {
                 type="button"
                 variant="outline"
                 size="lg"
-                disabled={consultando || trayendo || !docNum}
+                disabled={consultando || trayendo || !valor.trim()}
                 onClick={() => void consultar()}
               >
                 {consultando ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}
                 Consultar
               </Button>
-              <Button type="submit" size="lg" disabled={trayendo || !docNum || !listo}>
+              <Button type="submit" size="lg" disabled={trayendo || !valor.trim() || !listo}>
                 {trayendo ? <Loader2 className="animate-spin" aria-hidden="true" /> : <CloudDownload aria-hidden="true" />}
                 {trayendo ? `Consultando SAP… ${segundos} s` : 'Traer'}
               </Button>
@@ -251,36 +263,49 @@ export default function TraerDeSap() {
           {resultados.length > 0 && (
             <div className="mt-4 flex flex-col gap-3">
               {resultados.map((r) => (
-                <div key={r.docNum} className="rounded-lg border p-3">
-                  <p className="mb-2 text-sm font-semibold">No. SAP {r.docNum}</p>
+                <div key={r.buscado} className="rounded-lg border p-3">
                   {!r.existe ? (
-                    <p className="text-sm text-muted-foreground">SAP no tiene una factura con ese número.</p>
-                  ) : r.adjuntos.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No tiene adjuntos.</p>
+                    <>
+                      <p className="mb-1 text-sm font-semibold">{r.buscado}</p>
+                      <p className="text-sm text-muted-foreground">SAP no tiene una factura con ese número.</p>
+                    </>
                   ) : (
-                    <ul className="flex flex-col divide-y">
-                      {r.adjuntos.map((a) => {
-                        const { texto, clase, Icono } = ESTADOS[a.estado];
-                        return (
-                          <li key={a.archivo} className="flex items-center gap-3 py-2 text-sm">
-                            <Icono className={cn('size-4 shrink-0', clase)} aria-hidden="true" />
-                            <span className="min-w-0 flex-1">
-                              <span className="block break-words">{a.archivo}</span>
-                              <span className={cn('block text-xs', clase)}>{texto}</span>
-                            </span>
-                            {/* ya está en el sistema (recién traído o de antes): ir a verlo */}
-                            {a.documentoId && (
-                              <Button asChild variant="outline" size="sm" className="shrink-0">
-                                <Link to={`/documentos/${a.documentoId}`}>
-                                  <ExternalLink aria-hidden="true" />
-                                  Ver documento
-                                </Link>
-                              </Button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
+                    r.facturas.map((f) => (
+                      <div key={f.docNum} className="not-first:mt-3 not-first:border-t not-first:pt-3">
+                        <p className="text-sm font-semibold">
+                          No. SAP {f.docNum}
+                          {f.facturaProveedor && <span className="font-normal"> · Factura {f.facturaProveedor}</span>}
+                        </p>
+                        {f.proveedor && <p className="text-xs text-muted-foreground">{f.proveedor}</p>}
+                        {f.adjuntos.length === 0 ? (
+                          <p className="mt-1 text-sm text-muted-foreground">No tiene adjuntos.</p>
+                        ) : (
+                          <ul className="mt-1 flex flex-col divide-y">
+                            {f.adjuntos.map((a) => {
+                              const { texto, clase, Icono } = ESTADOS[a.estado];
+                              return (
+                                <li key={a.archivo} className="flex items-center gap-3 py-2 text-sm">
+                                  <Icono className={cn('size-4 shrink-0', clase)} aria-hidden="true" />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block break-words">{a.archivo}</span>
+                                    <span className={cn('block text-xs', clase)}>{texto}</span>
+                                  </span>
+                                  {/* ya está en el sistema (recién traído o de antes): ir a verlo */}
+                                  {a.documentoId && (
+                                    <Button asChild variant="outline" size="sm" className="shrink-0">
+                                      <Link to={`/documentos/${a.documentoId}`}>
+                                        <ExternalLink aria-hidden="true" />
+                                        Ver documento
+                                      </Link>
+                                    </Button>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    ))
                   )}
                 </div>
               ))}
@@ -302,7 +327,7 @@ function ResultadoConsulta({ consulta }: { consulta: Consulta }) {
       <p className="mt-4 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
         <Search className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>
-          El No. SAP <strong>{consulta.docNum}</strong> <strong>todavía no está</strong> en el sistema. Elige el
+          <strong>"{consulta.buscado}"</strong> <strong>todavía no está</strong> en el sistema. Elige el
           departamento y el submódulo, y presiona <strong>Traer</strong>.
         </span>
       </p>
@@ -313,7 +338,7 @@ function ResultadoConsulta({ consulta }: { consulta: Consulta }) {
     <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm">
       <p className="mb-2 flex items-center gap-2 font-semibold text-emerald-900">
         <CheckCircle2 className="size-4" aria-hidden="true" />
-        El No. SAP {consulta.docNum} ya está en el sistema: no hace falta traerlo.
+        "{consulta.buscado}" ya está en el sistema: no hace falta traerlo.
       </p>
       <ul className="flex flex-col divide-y divide-emerald-200">
         {visibles.map((d) => (
@@ -321,6 +346,9 @@ function ResultadoConsulta({ consulta }: { consulta: Consulta }) {
             <span className="min-w-0 flex-1">
               <span className="block break-words font-medium">{d.archivo}</span>
               <span className="block text-xs text-muted-foreground">
+                {d.docNum && `No. SAP ${d.docNum}`}
+                {d.facturaProveedor && ` · Factura ${d.facturaProveedor}`}
+                {(d.docNum || d.facturaProveedor) && ' · '}
                 {d.departamento}
                 {d.carpeta && ` › ${d.carpeta}`}
                 {d.subidoEn && ` · traído el ${fechaHora(d.subidoEn)}`}

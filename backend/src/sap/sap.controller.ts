@@ -21,23 +21,23 @@ export class SapController {
   @Get('consultar')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiOperation({
-    summary: '¿Ya está en el sistema lo de este No. SAP? (no consulta a SAP)',
+    summary: '¿Ya está en el sistema? Por No. SAP o No. de factura del proveedor, un solo dato (no consulta a SAP)',
     description: 'De departamentos donde la persona no está, solo se dice que existe, sin enlace ni ubicación.',
   })
-  @ApiOkResponse({ description: '{ docNum, documentos: [{ id, archivo, departamento, carpeta, estadoAprobacion, subidoEn }] }' })
+  @ApiOkResponse({ description: '{ buscado, documentos: [{ id, archivo, departamento, carpeta, estadoAprobacion, subidoEn, docNum, facturaProveedor }] }' })
   consultar(@Query() dto: ConsultarSapDto, @UsuarioActual() usuario: UsuarioSesion) {
-    return this.sap.consultar(dto.docNum, usuario);
+    return this.sap.consultar(dto, usuario);
   }
 
   @Post('traer')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @ApiOperation({
-    summary: 'Traer de SAP los adjuntos de un No. SAP',
+    summary: 'Traer de SAP los adjuntos, por No. SAP o No. de factura del proveedor (un solo dato)',
     description:
       'Los guarda por aprobar en el departamento y submódulo elegidos, en la carpeta SAP › año › mes. ' +
       'Requiere permiso de subir en ese departamento y acceso a ese submódulo.',
   })
-  @ApiOkResponse({ description: '{ existe, adjuntos: [{ archivo, estado, documentoId }] }' })
+  @ApiOkResponse({ description: '{ existe, facturas: [{ docNum, facturaProveedor, proveedor, adjuntos: [{ archivo, estado, documentoId }] }] }' })
   @ApiServiceUnavailableResponse({ description: 'SAP no respondió o la conexión no está configurada' })
   traer(@Body() dto: TraerDeSapDto, @UsuarioActual() usuario: UsuarioSesion) {
     return this.sap.traer(dto, usuario);

@@ -295,6 +295,7 @@ export class DocumentosService {
       tipoCodigo: string;
       docNum: number;
       leer: boolean; // true = pasa por la lectura (facturas de cliente); false = sus datos son los de SAP
+      campos?: { numeroDocumento: string | null; nombreTercero: string | null }; // de SAP, para poder buscarlo
       origen: Record<string, unknown>; // los datos de SAP: se muestran en el detalle
     },
   ): Promise<
@@ -338,6 +339,8 @@ export class DocumentosService {
         tamanoBytes: contenido.length,
         sha256,
         subidoPor: `sap:${destino.docNum}`,
+        numeroDocumento: destino.campos?.numeroDocumento?.slice(0, 50) ?? null,
+        nombreTercero: destino.campos?.nombreTercero?.slice(0, 150) ?? null,
         datos: {},
         origen: destino.origen as Documento['origen'],
         // facturas de cliente: la lectura llena número, cliente, vendedor...; lo demás usa solo los datos de SAP

@@ -1,4 +1,4 @@
-import { nombreDeEncabezado } from './sap-cliente.service';
+import { archivoDeFila, docNumDeFila, nombreDeEncabezado } from './sap-cliente.service';
 
 describe('nombreDeEncabezado (nombre del adjunto que manda SAP)', () => {
   it('lee el nombre normal', () => {
@@ -17,5 +17,38 @@ describe('nombreDeEncabezado (nombre del adjunto que manda SAP)', () => {
 
   it('sin encabezado: null', () => {
     expect(nombreDeEncabezado(null)).toBeNull();
+  });
+});
+
+describe('filas de SAP (formato=json)', () => {
+  const fila = {
+    'Tipo documento': 'Factura de proveedor',
+    DocEntry: 20683,
+    NumeroFacturaSAP: 10001223,
+    FacturaProveedor: 'INV/2026/0157',
+    Proveedor: 'BENSERCA 18 S.A',
+    NombreArchivo: 'Docs Benserca 18 CONSOLIDADO SPS',
+    Extension: 'pdf',
+  };
+
+  it('arma el nombre del archivo con su extensión', () => {
+    expect(archivoDeFila(fila)).toBe('Docs Benserca 18 CONSOLIDADO SPS.pdf');
+  });
+
+  it('no repite la extensión si ya viene en el nombre', () => {
+    expect(archivoDeFila({ ...fila, NombreArchivo: 'F-3239.pdf' })).toBe('F-3239.pdf');
+  });
+
+  it('nunca devuelve una ruta', () => {
+    expect(archivoDeFila({ ...fila, NombreArchivo: '..\\..\\x' })).toBe('x.pdf');
+  });
+
+  it('sin nombre: null', () => {
+    expect(archivoDeFila({ ...fila, NombreArchivo: '' })).toBeNull();
+  });
+
+  it('lee el No. SAP', () => {
+    expect(docNumDeFila(fila)).toBe(10001223);
+    expect(docNumDeFila({ NumeroFacturaSAP: 'abc' })).toBeNull();
   });
 });
