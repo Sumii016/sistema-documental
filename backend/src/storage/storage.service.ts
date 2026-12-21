@@ -9,10 +9,12 @@ export class StorageService implements OnApplicationShutdown {
 
   constructor(config: ConfigService) {
     this.bucket = config.getOrThrow<string>('storage.bucket');
+    // con endpoint = MinIO (u otro S3 propio); vacío = Amazon S3 de la región indicada
+    const endpoint = config.get<string>('storage.endpoint') || undefined;
     this.cliente = new S3Client({
       region: config.getOrThrow<string>('storage.region'),
-      endpoint: config.getOrThrow<string>('storage.endpoint'),
-      forcePathStyle: true,
+      endpoint,
+      forcePathStyle: Boolean(endpoint),
       credentials: {
         accessKeyId: config.getOrThrow<string>('storage.accessKey'),
         secretAccessKey: config.getOrThrow<string>('storage.secretKey'),
