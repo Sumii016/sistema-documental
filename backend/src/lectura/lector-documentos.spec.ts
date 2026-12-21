@@ -50,6 +50,29 @@ describe('interpretarDocumento', () => {
     });
   });
 
+  it('lee el número tras dos etiquetas seguidas ("No. documento:")', () => {
+    const texto = 'ORDEN DE COMPRA\nEmpresa Ficticia de Pruebas S.A.\nNo. documento:   OC-2026-202\nFecha:   23/08/2026';
+    expect(interpretarDocumento(texto).campos.numeroDocumento).toBe('OC-2026-202');
+  });
+
+  it.each([
+    ['Número de documento: DOC-88', 'DOC-88'],
+    ['No. de documento 4471', '4471'],
+    ['Folio: 000123', '000123'],
+    ['Correlativo No. 5521', '5521'],
+    ['Ref. AB-2026-7', 'AB-2026-7'],
+    ['Expediente: EXP-45/2026', 'EXP-45/2026'],
+    ['Póliza N° 778899', '778899'],
+    ['Código de documento: CD-12', 'CD-12'],
+    ['Num. 9087', '9087'],
+  ])('lee el número tras la etiqueta común "%s"', (texto, esperado) => {
+    expect(interpretarDocumento(texto).campos.numeroDocumento).toBe(esperado);
+  });
+
+  it('no toma etiquetas dentro de otra palabra ("portafolio", "preferencia")', () => {
+    expect(interpretarDocumento('Portafolio 2026 de clientes\nPreferencia 3 meses').campos.numeroDocumento).toBeUndefined();
+  });
+
   it('salta las etiquetas que no traen número ("DOCUMENTO FICTICIO")', () => {
     const texto = 'DOCUMENTO FICTICIO\nORDEN DE COMPRA No. OC-2026-0153\nRECIBO DE PAGO #4521';
     expect(interpretarDocumento(texto).campos.numeroDocumento).toBe('OC-2026-0153');

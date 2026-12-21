@@ -71,10 +71,12 @@ function numero(t: string, etiquetas: string[] = []): string | undefined {
   }
   // 3. despues de una etiqueta: "Orden de compra No. OC-2026-15", "Recibo de pago #4521", "Cheque N° 001234".
   //    Se revisan TODAS las coincidencias: la primera puede ser una palabra ("DOCUMENTO FICTICIO").
-  const etiqueta = String.raw`(?:factura|cotizaci[oó]n|proforma|pedido|nota\s+de\s+(?:cr[eé]dito|d[eé]bito)|orden(?:\s+de\s+compra)?|recibo(?:\s+de\s+pago)?|cheque|transferencia|contrato|acta|documento|referencia|n[úu]mero|no\.|n[°º])`;
+  // \b: "folio" no encuentra "portafolio", ni "ref" "preferencia"
+  const etiqueta = String.raw`\b(?:factura|cotizaci[oó]n|proforma|pedido|nota\s+de\s+(?:cr[eé]dito|d[eé]bito)|orden(?:\s+de\s+compra)?|recibo(?:\s+de\s+pago)?|cheque|transferencia|contrato|acta|documento|ref(?:erencia|\.)|folio|correlativo|expediente|p[oó]liza|c[oó]digo\s+de\s+documento|n[úu]mero|n[úu]m\.|no\.|n[°º])`;
   // entre la etiqueta y el numero puede haber un simbolo que el OCR leyo mal ("N°" -> "9")
+  // varias etiquetas seguidas cuentan como una sola: "No. documento:", "Número de documento:"
   const patron = new RegExp(
-    String.raw`${etiqueta}\s*(?:no\.?|n[°º]|n[úu]mero|#)?\s*[:.#]?\s*(?:\S{1,2}\s+)?([A-Z0-9][A-Z0-9/-]{2,29})\b`,
+    String.raw`(?:${etiqueta}\s*(?:de\s+)?)+(?:no\.?|n[°º]|n[úu]mero|#)?\s*[:.#]?\s*(?:\S{1,2}\s+)?([A-Z0-9][A-Z0-9/-]{2,29})\b`,
     'gi',
   );
   for (const m of t.matchAll(patron)) {
